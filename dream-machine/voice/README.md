@@ -19,6 +19,14 @@ Rüya içinde senin sözüne verilen anlık cevaplar önceden bilinemediği içi
 
 ## Kurulum (Xubuntu, bir kez)
 
+**Kısa yol:** aşağıdaki her şeyi tek komut yapar (biten adımları atlar, tekrar çalıştırmak güvenli):
+
+```bash
+cd ~/sosyal-dikey-gizlilik && git pull && bash dream-machine/voice/kur.sh
+```
+
+Elle yapmak istersen:
+
 Docker ve `nvidia-smi` çalışıyor olmalı.
 
 ```bash
