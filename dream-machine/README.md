@@ -55,3 +55,13 @@ Sunucu cevap vermezse tarayıcı sesine düşülür. Sunucu bir satır için `20
 
 **Türkçe yerel ses (VoxCPM2):** hazır köprü `voice/` klasöründe. Kurulum: [voice/README.md](voice/README.md).
 Kısaca: `TTS_URL=http://127.0.0.1:5174/tts` yaz, `./baslat.sh` ile ikisini birlikte başlat.
+
+## Görüntü: sadakat denetimi ve derinlik
+
+- **Sadakat denetimi:** Claude her sahne için kişinin anlattığı somut öğeleri (`anchors`) çıkarır. Panorama gelince
+  Claude resme bakar; öğeler yoksa düzeltilmiş tarifle en fazla 2 kez yeniden ürettirir. Sonuç terminalde
+  `[görüntü] … tutuyor / tutmuyor` diye yazar, ayrıntısı `data/panoramas/<anahtar>.json` içinde. (API anahtarı gerekir.)
+- **Derinlik:** her panoramanın derinlik haritası yerelde çıkarılır (Depth Anything V2, CPU'da ~2 sn; model ilk
+  seferde ~27 MB iner, `data/models/`). Küre bu haritaya göre kabartılır; fareyi oynatınca paralaks oluşur.
+- Pollinations ücretsiz katmanı aynı anda tek isteğe izin verir; istekler sıraya girer. Ücretsiz katman düşük
+  çözünürlüklü resim ve köşede filigran verir; filigran kırpılır, dikiş harmanlanır.

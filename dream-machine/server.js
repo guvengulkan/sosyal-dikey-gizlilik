@@ -12,7 +12,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(ROOT, ".env")); } catch { /* .env yoksa sorun değil */ }
 if (process.argv.includes("--demo")) process.env.DREAM_DEMO = "1";
 
-const { createDream, reactToDreamer, directorMode } = await import("./src/director.js");
+const { createDream, reactToDreamer, directorMode, checkPanorama, canCheckImages } = await import("./src/director.js");
+const { depthPng } = await import("./src/depth.js");
 
 const PORT = Number(process.env.PORT || 5173);
 const DATA = path.join(ROOT, "data");
@@ -53,21 +54,69 @@ async function readJson(req) {
 
 // ---------- Panorama ----------
 const inflight = new Map();
-async function getPanorama(prompt, seed) {
-  const key = crypto.createHash("sha1").update(`${PANORAMA_PROVIDER}|${prompt}|${seed}`).digest("hex");
+const panoKey = (prompt, seed) => crypto.createHash("sha1").update(`${PANORAMA_PROVIDER}|${prompt}|${seed}`).digest("hex");
+
+// Ücretsiz Pollinations aynı anda tek isteğe izin veriyor (fazlasına 402/429). İstekler sıraya girer,
+// reddedilen istek bekleyip yeniden dener; yoksa sahneler resimsiz kalıp soyut görüntüye düşüyordu.
+let pollQueue = Promise.resolve();
+function fetchPollinations(prompt, seed) {
+  const run = async () => {
+    if (PANORAMA_PROVIDER !== "pollinations") throw new Error("panorama servisi kapalı");
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=2048&height=1024&nologo=true&model=flux&seed=${seed}`;
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+      if (r.ok) return Buffer.from(await r.arrayBuffer());
+      if (![402, 429, 503].includes(r.status) || attempt >= 5) throw new Error(`panorama servisi ${r.status}`);
+      await new Promise((ok) => setTimeout(ok, 6000 + attempt * 6000));
+    }
+  };
+  const job = pollQueue.then(run, run);
+  pollQueue = job.catch(() => {});
+  return job;
+}
+
+/** Panorama üretir; Claude varsa görüntüyü sahneyle karşılaştırır, tutmazsa düzeltilmiş tarifle en fazla 2 kez yeniden ürettirir. */
+async function getPanorama(prompt, seed, meta = {}) {
+  const key = panoKey(prompt, seed);
   const file = path.join(PANO_DIR, `${key}.jpg`);
   if (existsSync(file)) return fs.readFile(file);
   if (inflight.has(key)) return inflight.get(key);
   const job = (async () => {
-    if (PANORAMA_PROVIDER !== "pollinations") throw new Error("panorama servisi kapalı");
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=2048&height=1024&nologo=true&model=flux&seed=${seed}`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-    if (!r.ok) throw new Error(`panorama servisi ${r.status}`);
-    const buf = Buffer.from(await r.arrayBuffer());
+    const log = [];
+    let current = prompt, buf = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      buf = await fetchPollinations(current, Number(seed) + attempt * 101);
+      if (!canCheckImages() || attempt === 2) break;
+      try {
+        const v = await checkPanorama(buf, { place: meta.place, anchors: meta.anchors, prompt: current });
+        log.push({ attempt, prompt: current, ...v });
+        console.log(`[görüntü] ${meta.place || "sahne"}: ${v.ok ? "tutuyor" : "tutmuyor — eksik: " + [...v.missing, ...v.wrong].join(", ")}`);
+        if (v.ok || !v.revised_prompt) break;
+        current = v.revised_prompt;
+      } catch (err) {
+        console.error("[görüntü] denetlenemedi, olduğu gibi kullanılıyor:", err.message);
+        break;
+      }
+    }
     await fs.writeFile(file, buf);
+    if (log.length) await fs.writeFile(path.join(PANO_DIR, `${key}.json`), JSON.stringify(log, null, 2));
     return buf;
   })().finally(() => inflight.delete(key));
   inflight.set(key, job);
+  return job;
+}
+
+async function getDepth(prompt, seed, meta) {
+  const file = path.join(PANO_DIR, `${panoKey(prompt, seed)}-depth.png`);
+  if (existsSync(file)) return fs.readFile(file);
+  const k = "d:" + file;
+  if (inflight.has(k)) return inflight.get(k);
+  const job = (async () => {
+    const png = await depthPng(await getPanorama(prompt, seed, meta), DATA);
+    if (png) await fs.writeFile(file, png);
+    return png;
+  })().finally(() => inflight.delete(k));
+  inflight.set(k, job);
   return job;
 }
 
@@ -134,9 +183,18 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, reaction);
     }
 
-    if (req.method === "GET" && url.pathname === "/api/panorama") {
+    if (req.method === "GET" && (url.pathname === "/api/panorama" || url.pathname === "/api/panorama-depth")) {
+      const q = url.searchParams;
+      const args = [q.get("prompt") || "", q.get("seed") || "1",
+        { place: q.get("place") || "", anchors: (q.get("anchors") || "").split("|").filter(Boolean) }];
+      if (url.pathname === "/api/panorama-depth") {
+        const png = await getDepth(...args).catch(() => null);
+        if (!png) return send(res, 204, "");
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=86400" });
+        return res.end(png);
+      }
       try {
-        const img = await getPanorama(url.searchParams.get("prompt") || "", url.searchParams.get("seed") || "1");
+        const img = await getPanorama(...args);
         res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "max-age=86400" });
         return res.end(img);
       } catch (err) {

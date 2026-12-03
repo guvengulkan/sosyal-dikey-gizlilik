@@ -36,13 +36,19 @@ const lineSchema = {
 const sceneSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["place", "panorama_prompt", "mood", "transition", "lines", "ambient"],
+  required: ["place", "anchors", "panorama_prompt", "mood", "transition", "lines", "ambient"],
   properties: {
     place: { type: "string", description: "Mekânın kısa Türkçe adı" },
+    anchors: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "3-6 concrete visual elements this place MUST show, in English, taken from the dreamer's own words when they gave any (e.g. 'blue wooden door', 'grandmother's kitchen table', 'sea visible through the window'). No feelings, only things you can see.",
+    },
     panorama_prompt: {
       type: "string",
       description:
-        "English prompt for a seamless 360° equirectangular panorama of this place, dreamlike, soft, painterly; people only as distant blurry silhouettes",
+        "English prompt for a seamless 360° equirectangular panorama of this place. Photorealistic, real photograph, natural light; must name every anchor explicitly; people only as distant blurry silhouettes",
     },
     mood: moodSchema,
     transition: { type: "string", enum: ["erime", "isik", "karanlik", "donusum"] },
@@ -99,7 +105,8 @@ const SYSTEM = `Sen Dream Machine'in rüya yönetmenisin. Bir insanın rüyasın
 - Satırlar yerel bir ses motoruyla okunur: rakam yazma (sayıları yazıyla yaz), tırnak işareti ve kesme işareti (') kullanma; özel adlara eki kesmesiz ya da cümleyi ekten kaçınarak kur.
 - Rüyadaki kişiler konuşabilir; kendi ağızlarından, sıcak ve kişiye özgü konuşurlar. Kişiler görsellerde sadece uzak, bulanık silüetler olarak görünür.
 - Sahneler birbirine erir; sert kopuşlar yok. Mekânlar rüyadaki gibi birbirine dönüşebilir.
-- panorama_prompt İngilizce yazılır ve şunu içermeli: "360 degree equirectangular panorama, seamless", rüya gibi yumuşak ışık, ayrıntılı mekân tarifi. Yazı, logo, net yüz yok.
+- Görüntü kişinin anlattığına SADIK olmalı: kişinin söylediği somut her şey (renk, nesne, mekân, saat, hava) önce anchors listesine, sonra panorama_prompt'a girer. Kişinin söylemediği büyük bir şeyi görüntüye ekleme.
+- panorama_prompt İngilizce yazılır, önce mekânı ve anchors'ı açıkça sayar, sonra şunu içerir: "photorealistic 360 degree equirectangular panorama, seamless, real photograph, natural light, high detail". Rüya hissi ışıktan ve atmosferden gelsin (sis, yumuşak ışık), resmin çizim gibi olmasından değil. Yazı, logo, net yüz yok.
 - mood değerleri sahnenin duygusuna uysun (korku: koyu, soğuk ton, yüksek darkness; huzur: sıcak ton, düşük darkness).
 - Uyanış yumuşak olsun: kişiyi nazikçe geri getir, rüyaya sonra dönebileceğini hissettir.`;
 
@@ -161,6 +168,47 @@ Rüya mantığıyla cevap ver. Bir karaktere seslendiyse o karakter cevap versin
     console.error("[yonetmen] tepki üretilemedi:", err.message);
     return demoReaction(dream, sceneIndex, said);
   }
+}
+
+// ---------- Görüntü denetimi ----------
+// Claude üretilen panoramaya bakar, sahnenin olmazsa olmaz öğeleriyle karşılaştırır; tutmazsa düzeltilmiş tarif verir.
+const checkSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["ok", "missing", "wrong", "revised_prompt"],
+  properties: {
+    ok: { type: "boolean", description: "Görüntü sahneyi yeterince sadık gösteriyor mu" },
+    missing: { type: "array", items: { type: "string" }, description: "Görüntüde olmayan olmazsa olmaz öğeler" },
+    wrong: { type: "array", items: { type: "string" }, description: "Görüntüde olup sahneyle çelişen belirgin şeyler" },
+    revised_prompt: { type: "string", description: "ok=false ise yeniden üretim için düzeltilmiş İngilizce tarif; ok=true ise boş" },
+  },
+};
+
+export const canCheckImages = () => hasKey();
+
+export async function checkPanorama(image, { place, anchors = [], prompt }) {
+  const mediaType = image[0] === 0x89 ? "image/png" : image[0] === 0x52 ? "image/webp" : "image/jpeg";
+  const response = await getClient().beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: { type: "json_schema", schema: checkSchema } },
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: mediaType, data: image.toString("base64") } },
+        { type: "text", text: `Bu, bir rüya sahnesi için üretilmiş 360° panorama (equirectangular; kenarlar ve tavan/zemin bozuk görünebilir, bunu sorun sayma).
+Sahne: ${place || "-"}
+Olmazsa olmaz öğeler: ${anchors.length ? anchors.join("; ") : "(belirtilmemiş)"}
+Üretimde kullanılan tarif: ${prompt}
+
+Görüntü bu sahneyi ve öğeleri gösteriyor mu? Öğelerin çoğu varsa ve görüntü mekânla çelişmiyorsa ok=true. Önemli bir öğe yoksa ya da mekân bambaşkaysa ok=false; o zaman eksikleri en başta, açıkça adlandıran, 360° panorama ve fotogerçekçi ifadelerini koruyan düzeltilmiş bir İngilizce tarif yaz.` },
+      ],
+    }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("görüntü denetimi reddedildi");
+  return JSON.parse(response.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
 }
 
 export const directorMode = () => (hasKey() ? `Claude (${MODEL})` : "demo (API anahtarı yok)");

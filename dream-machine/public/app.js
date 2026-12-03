@@ -11,6 +11,7 @@ audio.onWaiting = (w) => { if (state?.inDream) view.hold(w); }; // ses hâlâ ha
 const veil = $("#veil");
 
 const state = { gate: 1, dream: null, index: 0, textures: new Map(), inDream: false, lineCtl: null, reacting: false, wakeRequested: false };
+if (location.hash === "#debug") window.dm = { view, state }; // geliştirme için
 
 function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("visible", s.id === id));
@@ -90,8 +91,18 @@ $("#btn-sleep").onclick = () => {
 };
 
 // ---------- Panoramalar ----------
-function panoramaUrl(scene, i) {
-  return `/api/panorama?seed=${(state.dream.seed || 1) + i}&prompt=${encodeURIComponent(scene.panorama_prompt)}`;
+function panoramaUrl(scene, i, kind = "panorama") {
+  const q = new URLSearchParams({ seed: (state.dream.seed || 1) + i, prompt: scene.panorama_prompt,
+    place: scene.place || "", anchors: (scene.anchors || []).join("|") });
+  return `/api/${kind}?${q}`;
+}
+const depths = new Map();
+/** Derinlik haritası panoramadan sonra üretilir; gecikirse görüntü düz başlar. */
+async function depthFor(i, maxMs = 10000) {
+  const scene = state.dream?.scenes[i];
+  if (!scene) return null;
+  if (!depths.has(scene.panorama_prompt)) depths.set(scene.panorama_prompt, view.loadDepth(panoramaUrl(scene, i, "panorama-depth")));
+  return Promise.race([depths.get(scene.panorama_prompt), sleep(maxMs).then(() => null)]);
 }
 function prefetch(i) {
   const scene = state.dream?.scenes[i];
@@ -100,6 +111,7 @@ function prefetch(i) {
   if (!state.textures.has(key)) {
     const p = view.loadTexture(panoramaUrl(scene, i)).catch(() => null); // hata → prosedürel rüya
     state.textures.set(key, p);
+    p.then((t) => t && depthFor(i)); // panorama gelince derinliği de hazırla
   }
   return state.textures.get(key);
 }
@@ -187,10 +199,11 @@ async function enterDream(firstTex) {
   for (state.index = 0; state.index < d.scenes.length && !state.wakeRequested; state.index++) {
     const i = state.index, scene = d.scenes[i];
     if (i > 0) tex = await textureFor(i);
+    const depth = tex ? await depthFor(i, i === 0 ? 8000 : 5000) : null;
     if (!state.inDream) return;
     prefetch(i + 1); prefetch(i + 2);
     audio.setAmbient(scene.ambient, scene.mood);
-    const transition = view.transitionTo(tex, scene.mood, { duration: i === 0 ? 6 : 10, kind: scene.transition, seed: i * 13.7 });
+    const transition = view.transitionTo(tex, scene.mood, { duration: i === 0 ? 6 : 10, kind: scene.transition, seed: i * 13.7, depth });
     if (i === 0) setVeil("clear");
     await sleep(i === 0 ? 3500 : 5000);
     await playLines(scene.lines);

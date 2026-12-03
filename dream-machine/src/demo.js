@@ -1,7 +1,7 @@
 // API anahtarı yokken kullanılan hazır rüyalar. Uygulamanın tüm akışını
 // (geçişler, ses, konuşma, uyanış) anahtarsız denemeyi sağlar.
 
-const P = (s) => `${s}, 360 degree equirectangular panorama, seamless, dreamlike soft light, painterly, hazy, ethereal atmosphere, no text`;
+const P = (s) => `${s}, photorealistic 360 degree equirectangular panorama, seamless, real photograph, natural soft light, light haze, high detail, no text`;
 
 export function demoDream(gate, text) {
   if (gate === 2) {
