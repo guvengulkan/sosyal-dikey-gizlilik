@@ -145,7 +145,7 @@ async function fallAsleep(body) {
 
   const dream = await dreamReq;
   if (dream.error && !dream.scenes) { alert("Rüya kurulamadı: " + dream.error); location.reload(); return; }
-  if (dream.demo && dream.error) console.warn("[rüya] Claude hata verdi, örnek rüya oynuyor:", dream.error);
+  if (dream.demo && dream.error) console.warn("[rüya] yönetmen hata verdi, örnek rüya oynuyor:", dream.error);
   state.dream = dream; state.index = 0; state.textures.clear();
   console.log("[rüya]", dream);
   prefetch(0); prefetch(1);

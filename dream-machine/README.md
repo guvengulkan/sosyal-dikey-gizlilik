@@ -65,3 +65,18 @@ Kısaca: `TTS_URL=http://127.0.0.1:5174/tts` yaz, `./baslat.sh` ile ikisini birl
   seferde ~27 MB iner, `data/models/`). Küre bu haritaya göre kabartılır; fareyi oynatınca paralaks oluşur.
 - Pollinations ücretsiz katmanı aynı anda tek isteğe izin verir; istekler sıraya girer. Ücretsiz katman düşük
   çözünürlüklü resim ve köşede filigran verir; filigran kırpılır, dikiş harmanlanır.
+
+## Rüya yönetmeni: Claude ya da yerel model
+
+`.env` içindeki `DIRECTOR_PROVIDER` hangi dil modelinin rüyayı yazacağını seçer:
+
+| | `anthropic` (varsayılan) | `ollama` |
+|---|---|---|
+| Ne | Claude (bulutta) | Bilgisayarında çalışan model |
+| Gereken | `ANTHROPIC_API_KEY` | [Ollama](https://ollama.com) + `ollama pull gemma3:4b` |
+| Ücret | Kullandıkça, anahtar sahibine | Bedava |
+| Türkçe rüya kalitesi | En iyi | Belirgin şekilde zayıf (4 GB kartta küçük model) |
+| Görüntü denetimi | Açık | Kapalı (`IMAGE_CHECK=on` ile açılır; ses motoruyla GPU paylaşımı yüzünden) |
+
+Başkalarına verirken: herkes kendi `.env` dosyasında ya kendi Claude anahtarını yazar ya da Ollama'yı seçer.
+Ollama modeli her işten sonra bellekten çıkar (`OLLAMA_KEEP_ALIVE=0`) ki ses motoruna yer kalsın.

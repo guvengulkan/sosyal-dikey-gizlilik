@@ -1,13 +1,10 @@
 // Rüya yönetmeni: Claude, anlatımı bir rüya senaryosuna çevirir ve
 // rüyanın içinde söylenenlere rüya mantığıyla cevap verir.
-import Anthropic from "@anthropic-ai/sdk";
+// Model sağlayıcısı (Claude ya da yerel Ollama) src/llm.js içinde seçilir.
 import { demoDream, demoReaction } from "./demo.js";
+import { ready, label, askJSON, askImageJSON, imageCheckEnabled } from "./llm.js";
 
-const MODEL = process.env.DREAM_MODEL || "claude-opus-5-5";
-const hasKey = () => !process.env.DREAM_DEMO && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-
-let client = null;
-const getClient = () => (client ??= new Anthropic());
+const hasKey = ready;
 
 // ---------- JSON şemaları (strict: tüm alanlar zorunlu) ----------
 const moodSchema = {
@@ -125,20 +122,7 @@ Kişinin istediği his:
 """${text}"""`;
 }
 
-async function ask(userContent, schema) {
-  const response = await getClient().beta.messages.create({
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "medium", format: { type: "json_schema", schema } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: userContent }],
-  });
-  if (response.stop_reason === "refusal") throw new Error("Claude bu isteği reddetti");
-  const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-  return JSON.parse(text);
-}
+const ask = (text, schema) => askJSON({ system: SYSTEM, text, schema, effort: "medium" });
 
 export async function createDream({ gate, text, journalHints }) {
   if (!hasKey()) return { ...demoDream(gate, text), demo: true };
@@ -184,31 +168,15 @@ const checkSchema = {
   },
 };
 
-export const canCheckImages = () => hasKey();
+export const canCheckImages = imageCheckEnabled;
 
 export async function checkPanorama(image, { place, anchors = [], prompt }) {
-  const mediaType = image[0] === 0x89 ? "image/png" : image[0] === 0x52 ? "image/webp" : "image/jpeg";
-  const response = await getClient().beta.messages.create({
-    model: MODEL,
-    max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "low", format: { type: "json_schema", schema: checkSchema } },
-    messages: [{
-      role: "user",
-      content: [
-        { type: "image", source: { type: "base64", media_type: mediaType, data: image.toString("base64") } },
-        { type: "text", text: `Bu, bir rüya sahnesi için üretilmiş 360° panorama (equirectangular; kenarlar ve tavan/zemin bozuk görünebilir, bunu sorun sayma).
+  return askImageJSON({ image, schema: checkSchema, text: `Bu, bir rüya sahnesi için üretilmiş 360° panorama (equirectangular; kenarlar ve tavan/zemin bozuk görünebilir, bunu sorun sayma).
 Sahne: ${place || "-"}
 Olmazsa olmaz öğeler: ${anchors.length ? anchors.join("; ") : "(belirtilmemiş)"}
 Üretimde kullanılan tarif: ${prompt}
 
-Görüntü bu sahneyi ve öğeleri gösteriyor mu? Öğelerin çoğu varsa ve görüntü mekânla çelişmiyorsa ok=true. Önemli bir öğe yoksa ya da mekân bambaşkaysa ok=false; o zaman eksikleri en başta, açıkça adlandıran, 360° panorama ve fotogerçekçi ifadelerini koruyan düzeltilmiş bir İngilizce tarif yaz.` },
-      ],
-    }],
-  });
-  if (response.stop_reason === "refusal") throw new Error("görüntü denetimi reddedildi");
-  return JSON.parse(response.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
+Görüntü bu sahneyi ve öğeleri gösteriyor mu? Öğelerin çoğu varsa ve görüntü mekânla çelişmiyorsa ok=true. Önemli bir öğe yoksa ya da mekân bambaşkaysa ok=false; o zaman eksikleri en başta, açıkça adlandıran, 360° panorama ve fotogerçekçi ifadelerini koruyan düzeltilmiş bir İngilizce tarif yaz.` });
 }
 
-export const directorMode = () => (hasKey() ? `Claude (${MODEL})` : "demo (API anahtarı yok)");
+export const directorMode = label;
