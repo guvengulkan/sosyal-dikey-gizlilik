@@ -95,3 +95,5 @@ textarea:focus { border-color: rgba(220, 205, 255, 0.4); }
 #prep-fill { display: block; height: 100%; width: 0; background: rgba(255,230,200,0.55); transition: width 2s ease; }
 #prep .ghost { background: none; border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.55); padding: 0.5rem 1.1rem; border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer; }
 #prep .ghost:hover { color: rgba(255,255,255,0.85); border-color: rgba(255,255,255,0.35); }
+
+.warn { color: #e8b27a; font-size: 0.85rem; max-width: 34rem; margin: 0 auto; border: 1px solid rgba(232,178,122,0.35); border-radius: 10px; padding: 0.6rem 0.9rem; }

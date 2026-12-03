@@ -20,6 +20,7 @@ function setVeil(kind) { veil.className = kind || ""; }
 // ---------- Başlangıç ----------
 fetch("/api/status").then((r) => r.json()).then((s) => {
   $("#status").textContent = `yönetmen: ${s.director} · görüntü: ${s.panorama} · ses: ${s.tts}`;
+  if (String(s.director).startsWith("demo")) $("#demo-warn").hidden = false;
 }).catch(() => {});
 view.setMood({ tint: "#6f5fc0", blur: 0.5, darkness: 0.4, warp: 0.3, speed: 0.2 });
 
@@ -132,6 +133,7 @@ async function fallAsleep(body) {
 
   const dream = await dreamReq;
   if (dream.error && !dream.scenes) { alert("Rüya kurulamadı: " + dream.error); location.reload(); return; }
+  if (dream.demo && dream.error) console.warn("[rüya] Claude hata verdi, örnek rüya oynuyor:", dream.error);
   state.dream = dream; state.index = 0; state.textures.clear();
   console.log("[rüya]", dream);
   prefetch(0); prefetch(1);
