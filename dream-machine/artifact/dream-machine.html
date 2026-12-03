@@ -1,0 +1,412 @@
+<title>Dream Machine</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion, hushed and intimate
+   IDEA falling asleep: a dark room that turns into a 360° dream world
+   PICTURE full-screen procedural dream world drawn by a shader (sea, room, forest, night, clouds, meadow)
+   COLOUR night violet #07050d, moon ink #efe9ff, warm lamp #ffcf9a, cool dream #9fd2ff
+   TYPE Cormorant Garamond light for everything
+   LAYOUT one screen; centred quiet text over the world, no chrome while dreaming */
+:root{color-scheme:dark;--bg:#07050d;--ink:#efe9ff;--soft:#b9b0d6;--dim:#8a83a8;--warm:#ffcf9a;--cool:#9fd2ff;--line:rgba(220,205,255,.2)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:300 18px/1.55 "Cormorant Garamond",Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#veil{position:fixed;inset:0;background:#000;opacity:.5;pointer-events:none;transition:opacity 4s ease,background-color 6s ease}
+#veil.black{opacity:1}#veil.clear{opacity:0}#veil.white{background:#fff6ea;opacity:1;transition:opacity 7s ease,background-color 7s ease}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;opacity:0;pointer-events:none;transition:opacity 1.6s ease;padding-block:24px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));overflow-y:auto}
+.screen.on{opacity:1;pointer-events:auto}
+h1{font-weight:300;font-size:clamp(40px,8vw,76px);line-height:1.05;letter-spacing:.06em;margin:0;text-shadow:0 0 40px rgba(200,180,255,.5)}
+.lead{color:var(--soft);font-size:21px;max-width:32em;margin:0}
+.small{color:var(--dim);font-size:15px;margin:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.pill{padding:12px 36px;border-radius:999px;border:1px solid var(--line);background:rgba(160,130,255,.1);font-size:20px;letter-spacing:.08em;transition:background .5s,box-shadow .5s}
+.pill:hover,.pill:focus-visible{background:rgba(160,130,255,.22);box-shadow:0 0 40px rgba(160,130,255,.3);outline:none}
+.ghost{padding:10px 22px;border-radius:999px;border:1px solid var(--line);color:var(--soft);font-size:17px}
+.ghost.live{border-color:#ffb3c6;color:#ffe0e8;box-shadow:0 0 24px rgba(255,140,170,.35)}
+.row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.gates{display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
+.gate{width:min(260px,82vw);padding:30px 20px 26px;border-radius:130px 130px 16px 16px;border:1px solid var(--line);background:rgba(255,255,255,.03);display:flex;flex-direction:column;align-items:center;gap:10px;transition:transform .8s,background .8s}
+.gate:hover,.gate:focus-visible{transform:translateY(-4px);background:rgba(255,255,255,.07);outline:none}
+.gate b{font-weight:400;font-size:24px}
+.gate span{color:var(--soft);font-size:16px;line-height:1.45}
+.orb{width:54px;height:54px;border-radius:50%;filter:blur(1px);animation:breathe 5s ease-in-out infinite}
+.warm{background:radial-gradient(circle,var(--warm),transparent 70%)}.cool{background:radial-gradient(circle,var(--cool),transparent 70%)}
+@keyframes breathe{50%{opacity:.55;transform:scale(.92)}}
+textarea{width:min(640px,100%);min-height:170px;background:rgba(255,255,255,.04);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font:inherit;font-size:19px;resize:vertical;outline:none}
+textarea:focus{border-color:rgba(220,205,255,.45)}
+#journal{display:flex;flex-direction:column;gap:4px}
+#journal button{color:var(--soft);font-size:16px}#journal button:hover{color:var(--ink)}
+#talk{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:62px;height:62px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:radial-gradient(circle,rgba(255,220,240,.25),rgba(255,255,255,.02) 70%);opacity:0;pointer-events:none;transition:opacity 2s,box-shadow .3s}
+#talk.on{opacity:.55;pointer-events:auto}#talk.live{opacity:1;box-shadow:0 0 40px 10px rgba(255,190,220,.5)}
+#whisper{position:fixed;left:50%;bottom:calc(98px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(520px,88vw);background:rgba(0,0,0,.25);border:0;border-bottom:1px solid rgba(255,255,255,.3);color:#fff;font:inherit;font-size:20px;text-align:center;padding:8px;outline:none;opacity:0;pointer-events:none;transition:opacity .6s}
+#whisper.on{opacity:.9;pointer-events:auto}
+#caption{position:fixed;left:50%;bottom:calc(170px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(680px,90vw);text-align:center;font-style:italic;font-size:clamp(19px,2.4vw,25px);color:#fff;text-shadow:0 0 18px rgba(0,0,0,.9),0 0 4px rgba(0,0,0,.8);opacity:0;transition:opacity 1.2s;pointer-events:none}
+#caption.on{opacity:.92}
+#caption .who{display:block;font-style:normal;font-size:15px;letter-spacing:.12em;color:var(--warm)}
+#help{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));width:100%;text-align:center;color:#d9d2f0;font-size:15px;opacity:0;transition:opacity 3s;pointer-events:none;text-shadow:0 0 8px #000}
+#help.on{opacity:.75}
+#wake-btn{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));color:#d9d2f0;font-size:15px;opacity:0;pointer-events:none;transition:opacity 2s}
+#wake-btn.on{opacity:.5;pointer-events:auto}#wake-btn:hover{opacity:1}
+@media(prefers-reduced-motion:reduce){.orb,h1{animation:none}}
+</style>
+
+<canvas id="world"></canvas>
+<div id="veil"></div>
+
+<section id="s-welcome" class="screen on">
+  <h1 lang="en">Dream Machine</h1>
+  <p class="lead">Kulaklığını tak. Işıkları kıs. Birkaç dakikalığına başka bir yere gideceğiz.</p>
+  <button id="start" class="pill">Başla</button>
+  <p id="status" class="small">rüya motoru hazırlanıyor…</p>
+</section>
+
+<section id="s-gates" class="screen">
+  <p class="lead">Bu gece hangi kapıdan gireceksin?</p>
+  <div class="gates">
+    <button class="gate" data-gate="1"><div class="orb warm"></div><b>Rüyama dön</b><span>Gördüğün bir rüyayı anlat, içinde kal.</span></button>
+    <button class="gate" data-gate="2"><div class="orb cool"></div><b>Bir rüyaya gir</b><span>Nasıl hissetmek istediğini söyle, rüya seni bulsun.</span></button>
+  </div>
+</section>
+
+<section id="s-tell" class="screen">
+  <p id="tell-hint" class="lead"></p>
+  <textarea id="tell" aria-label="Rüyanı anlat"></textarea>
+  <div class="row">
+    <button id="mic" class="ghost" hidden>Sesle anlat</button>
+    <button id="sleep" class="pill">Uykuya dal</button>
+  </div>
+  <div id="journal"></div>
+  <button id="back" class="small">← kapılara dön</button>
+</section>
+
+<section id="s-wake" class="screen">
+  <p id="wake-title" class="lead"></p>
+  <p class="small">Rüyan bu tarayıcıdaki günlüğüne kaydedildi.</p>
+  <div class="row"><button id="again" class="ghost">Bu rüyaya tekrar dön</button><button id="home" class="pill">Uyan</button></div>
+</section>
+
+<p id="help">sürükleyerek etrafına bak · konuşmak için aşağıdaki ışığı ya da boşluk tuşunu basılı tut</p>
+<button id="wake-btn">uyan</button>
+<div id="caption"></div>
+<input id="whisper" placeholder="rüyaya fısılda, Enter…" autocomplete="off" aria-label="Rüyaya fısılda">
+<button id="talk" aria-label="Basılı tut ve konuş"></button>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const wait = (ms, sig) => new Promise(r => { const t = setTimeout(r, ms); sig?.addEventListener('abort', () => { clearTimeout(t); r(); }); });
+const WORLDS = ['bulut','deniz','oda','orman','gece','cayir'];
+
+/* ---------------- Dünya: WebGL shader ---------------- */
+const cv = $('#world'), gl = cv.getContext('webgl', { antialias: false });
+const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FS = `precision highp float;
+uniform vec2 R;uniform float T,yaw,pitch,mixT,warp,dark,pulse,flash,fig,wA,wB;uniform vec3 cA,cB;
+float h(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
+vec3 sky(vec3 d,vec3 c,float w){
+  float y=max(d.y,0.);vec3 top=mix(c*.35,vec3(.05,.04,.12),w==4.?.85:.25),hor=mix(c,vec3(1),.25);
+  vec3 col=mix(hor,top,pow(y,.55));
+  vec3 sun=normalize(vec3(.3,.12,-1.));float s=max(dot(d,sun),0.);
+  col+=c*pow(s,8.)*.6+vec3(1,.95,.85)*pow(s,200.)*(w==4.?.4:1.);
+  if(w==4.){vec3 q=floor(d*180.);float st=step(.997,h(q));col+=st*(.6+.4*sin(T*2.+h(q)*40.));}
+  else{vec2 cp=d.xz/(d.y+.12);float cl=fbm(vec3(cp*1.2,T*.03));col=mix(col,mix(c,vec3(1),.6),smoothstep(.45,.85,cl)*.7*smoothstep(0.,.25,d.y)*(w==0.?1.4:.8));}
+  return col;}
+vec3 room(vec3 d,vec3 c){
+  vec3 b=vec3(3.,2.2,3.);vec3 t=abs(b/d);float k=min(min(t.x,t.y),t.z);vec3 p=d*k;
+  vec3 col;float l=.55+.45*n(p*1.5);
+  if(k==t.y){ if(d.y<0.){float pl=smoothstep(.9,1.,fract(p.x*1.2));col=c*.42*(.8+.2*n(vec3(p.xz*vec2(1,8),0)))*(1.-pl*.35);
+      col+=mix(c,vec3(1),.5)*.45*exp(-length(p.xz-vec2(.4,-1.6))*.9);} else col=c*.22;}
+  else{col=mix(c*.45,c*.7,l);
+    if(k==t.z&&d.z<0.){vec2 w=p.xy-vec2(.4,.5);float e=max(abs(w.x)-.75,abs(w.y)-.85);
+      float wnd=smoothstep(.25,-.05,e);float frame=smoothstep(.05,.0,min(abs(w.x),abs(w.y)))*step(e,0.);
+      vec3 lt=mix(c,vec3(1.,.96,.88),.55);col=mix(col,lt*1.15,wnd*(1.-frame*.6));col+=lt*.35*exp(-max(e,0.)*2.2);}}
+  col*=.75+.45*exp(-length(p.xz-vec2(0,-2.5))*.35);return col;}
+vec3 scene(vec3 d,vec3 c,float w,float sd){
+  if(w==2.)return room(d,c);
+  vec3 col=sky(d,c,w);
+  if(d.y<0.){float t=-1./d.y;vec3 p=d*t;float fog=1.-exp(-t*.035);
+    vec3 g;
+    if(w==1.||w==4.){vec3 nn=normalize(vec3((fbm(vec3(p.xz*.6,T*.25))-.5)*.25,1.,(fbm(vec3(p.zx*.6+9.,T*.22))-.5)*.25));
+      vec3 r=reflect(d,nn);g=sky(r,c,w)*(w==4.?.7:.8)+c*.05;g+=pow(max(dot(r,normalize(vec3(.3,.12,-1.))),0.),60.)*.6;}
+    else if(w==3.){g=mix(c*.18,vec3(.05,.08,.04),.5)*(.6+.6*fbm(vec3(p.xz*.8,0)));}
+    else{float gr=fbm(vec3(p.xz*1.5,T*.05+sd));g=mix(c*.35,mix(c,vec3(.95,.85,.4),.4)*.9,gr)*(.75+.25*sin(p.x*3.+T+gr*6.));}
+    col=mix(g,mix(c,vec3(1),.3),fog);}
+  if(w==3.){float a=atan(d.z,d.x);for(int i=0;i<3;i++){float fi=float(i);float cell=floor(a*(9.+fi*7.)+fi*3.);float off=h(vec3(cell,fi,sd));
+      float x=fract(a*(9.+fi*7.)+fi*3.)-.5;float wid=.06+.08*off;float tr=smoothstep(wid,wid*.6,abs(x))*step(d.y,.5+off*.4)*step(.35,off);
+      col=mix(col,mix(c*.12,mix(c,vec3(1),.3),fi*.35),tr*(.95-fi*.25));}}
+  vec3 q=floor(d*40.+vec3(0,T*.15,0));float m=h(q+sd);if(m>.988){vec3 cc=(q+.5-vec3(0,T*.15,0))/40.;float dd=length(d-normalize(cc));col+=mix(c,vec3(1),.6)*smoothstep(.012,0.,dd)*.8*(.5+.5*sin(T*3.+m*50.));}
+  return col;}
+vec3 figure(vec3 d,vec3 col){
+  vec3 f=normalize(vec3(.25,0.,-1.));float az=atan(d.x,-d.z)-atan(f.x,-f.z);vec2 u=vec2(az,d.y+.02)*vec2(5.5,5.5);
+  float body=length(vec2(u.x*1.6,max(abs(u.y+.45)-.55,0.)))-.32;float head=length(u-vec2(0.,.42))-.2;float s=min(body,head);
+  float a=smoothstep(.25,-.15,s)*fig*(.55+.1*sin(T*.7));
+  return mix(col,col*.25+vec3(.02,.01,.04),a)+vec3(1.,.9,.8)*smoothstep(.12,0.,abs(s))*fig*.15;}
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;float fov=1.15+.04*sin(T*.45);
+  vec3 fw=vec3(cos(pitch)*sin(yaw),sin(pitch),-cos(pitch)*cos(yaw)),rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw);
+  vec3 d=normalize(fw+uv.x*rt*fov+uv.y*up*fov);
+  d=normalize(d+warp*.12*vec3(fbm(d*3.+T*.05)-.5,fbm(d*3.+11.+T*.04)-.5,fbm(d*3.+23.-T*.05)-.5));
+  d=normalize(d+pulse*.07*vec3(sin(T*9.+d.y*20.),0.,cos(T*8.+d.x*20.)));
+  vec3 a=scene(d,cA,wA,1.),b=scene(d,cB,wB,7.);
+  float m=fbm(d*2.5+T*.08);vec3 col=mix(a,b,smoothstep(m-.25,m+.25,mixT*1.5-.25));
+  col=figure(d,col);col+=flash*vec3(1.,.96,.9);
+  vec2 q=gl_FragCoord.xy/R;float vig=smoothstep(.95,.2,length(q-.5)*(1.2+dark));
+  col*=mix(1.-dark*.8,1.,vig);col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),(1.-vig)*.35);
+  col+=(h(vec3(gl_FragCoord.xy,T*60.))-.5)*.03;gl_FragColor=vec4(col,1.);}`;
+function sh(t, s){ const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if(!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
+const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const U = {}; ['R','T','yaw','pitch','mixT','warp','dark','pulse','flash','fig','wA','wB','cA','cB'].forEach(k => U[k] = gl.getUniformLocation(prog, k));
+const rgb = hx => { const v = parseInt((hx || '#9a88d8').replace('#',''), 16); return [(v>>16&255)/255, (v>>8&255)/255, (v&255)/255]; };
+const W = { yaw: 0, pitch: 0, mixT: 0, warp: .3, dark: .4, pulse: 0, flash: 0, fig: 0, figT: 0, wA: 4, wB: 4, cA: rgb('#6f5fc0'), cB: rgb('#6f5fc0'), speed: .2, tgt: { warp: .3, dark: .4 }, tween: null, frozen: false };
+let last = performance.now(), T = 0;
+function resize(){ const r = Math.min(devicePixelRatio || 1, 1.25); cv.width = innerWidth * r; cv.height = innerHeight * r; gl.viewport(0, 0, cv.width, cv.height); }
+addEventListener('resize', resize); resize();
+function frame(now){
+  const dt = Math.min((now - last) / 1000, .1); last = now; T += dt;
+  W.yaw += dt * .012 * (.4 + W.speed);
+  W.warp += (W.tgt.warp - W.warp) * dt * .4; W.dark += (W.tgt.dark - W.dark) * dt * .4;
+  W.fig += (W.figT - W.fig) * dt * .5; W.pulse *= Math.pow(.25, dt); W.flash *= Math.pow(.4, dt);
+  if (W.tween && W.tween(dt) === false) W.tween = null;
+  gl.uniform2f(U.R, cv.width, cv.height); gl.uniform1f(U.T, T); gl.uniform1f(U.yaw, W.yaw); gl.uniform1f(U.pitch, W.pitch + Math.sin(T * .21) * .04);
+  for (const k of ['mixT','warp','dark','pulse','flash','fig','wA','wB']) gl.uniform1f(U[k], W[k]);
+  gl.uniform3fv(U.cA, W.cA); gl.uniform3fv(U.cB, W.cB);
+  gl.drawArrays(gl.TRIANGLES, 0, 3); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; W.yaw += (e.clientX - drag.x) * .003; W.pitch = Math.max(-1.1, Math.min(1.1, W.pitch - (e.clientY - drag.y) * .003)); drag = { x: e.clientX, y: e.clientY }; });
+cv.addEventListener('pointerup', () => drag = null);
+function setMood(m){ W.speed = m.speed ?? .3; W.tgt = { warp: m.warp ?? .3, dark: m.darkness ?? .3 }; }
+function goTo(scene, dur){
+  const w = Math.max(0, WORLDS.indexOf(scene.world)); W.wB = w; W.cB = rgb(scene.mood?.tint); W.mixT = 0; setMood(scene.mood || {});
+  if (scene.transition === 'isik') W.flash = .9; if (scene.transition === 'karanlik') W.tgt.dark = .95; if (scene.transition === 'donusum') W.tgt.warp = .9;
+  W.figT = scene.figure ? 1 : 0;
+  return new Promise(res => { let e = 0; W.tween = dt => { e += dt; W.mixT = Math.min(1, e / dur); if (e >= dur){ W.wA = W.wB; W.cA = W.cB; W.mixT = 0; if (!W.frozen) setMood(scene.mood || {}); res(); return false; } }; });
+}
+
+/* ---------------- Ses ---------------- */
+const A = {};
+function initAudio(){
+  if (A.ctx) return A.ctx.resume();
+  const c = A.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  A.out = c.createGain(); A.out.gain.value = 0; A.out.connect(c.destination);
+  const rv = c.createConvolver(), len = c.sampleRate * 5, ib = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++){ const d = ib.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 2.6); }
+  rv.buffer = ib; const wet = c.createGain(); wet.gain.value = .5; rv.connect(wet).connect(A.out);
+  A.lp = c.createBiquadFilter(); A.lp.type = 'lowpass'; A.lp.frequency.value = 500;
+  A.osc = [55, 55.4, 82.6, 110.3].map((f, i) => { const o = c.createOscillator(); o.type = i < 2 ? 'sawtooth' : 'sine'; o.frequency.value = f; const g = c.createGain(); g.gain.value = i < 2 ? .05 : .08; o.connect(g).connect(A.lp); o.start(); return o; });
+  A.lp.connect(A.out); A.lp.connect(rv);
+  const nb = c.createBuffer(2, c.sampleRate * 4, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++){ const d = nb.getChannelData(ch); let l = 0; for (let i = 0; i < d.length; i++){ l = (l + .02 * (Math.random()*2-1)) / 1.02; d[i] = l * 3.5; } }
+  const ns = c.createBufferSource(); ns.buffer = nb; ns.loop = true;
+  A.bp = c.createBiquadFilter(); A.bp.type = 'bandpass'; A.amb = c.createGain(); A.amb.gain.value = 0;
+  A.lfo = c.createOscillator(); A.lfoG = c.createGain(); A.lfo.connect(A.lfoG).connect(A.amb.gain); A.lfo.start();
+  ns.connect(A.bp).connect(A.amb); A.amb.connect(A.out); A.amb.connect(rv); ns.start();
+}
+const AMB = { bulut:[700,.6,.12,.5,.2], deniz:[420,.4,.09,.85,.3], oda:[260,.7,.05,.2,.07], orman:[1500,.8,.2,.5,.12], gece:[320,.9,.04,.3,.07], cayir:[800,.5,.15,.5,.18], sessizlik:[200,.5,.03,.1,.03] };
+function ambient(name, dark = .3){ if (!A.ctx) return; const a = AMB[name] || AMB.bulut, t = A.ctx.currentTime;
+  A.bp.frequency.setTargetAtTime(a[0], t, 3); A.bp.Q.setTargetAtTime(a[1], t, 3); A.lfo.frequency.setTargetAtTime(a[2], t, 3);
+  A.amb.gain.setTargetAtTime(a[4], t, 4); A.lfoG.gain.setTargetAtTime(a[4] * a[3], t, 4); A.lp.frequency.setTargetAtTime(800 - dark * 550, t, 4); }
+function fade(v, s = 4){ if (!A.ctx) return; const g = A.out.gain, t = A.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v, t + s); }
+
+/* ---------------- Claude yetenekleri ---------------- */
+let sample = null, tts = null, dict = null;
+const ready = Promise.all([
+  window.claude?.use?.('sample').then(x => sample = x).catch(() => {}),
+  window.claude?.use?.('tts').then(x => tts = x).catch(() => {}),
+  window.claude?.use?.('dictation').then(x => dict = x).catch(() => {}),
+]).then(() => {
+  $('#status').textContent = sample ? 'rüya yönetmeni: Claude · ses: Claude' + (dict ? ' · konuşma: açık' : '') : 'demo rüya modu (Claude bağlantısı yok)';
+  $('#mic').hidden = !dict;
+});
+setTimeout(() => { if ($('#status').textContent.includes('hazırlanıyor')) $('#status').textContent = 'demo rüya modu'; }, 11000);
+
+const VOICE = { anlatici: ['airy', .82], kadin_yasli: ['rounded', .85], kadin_genc: ['glassy', .92], erkek_yasli: ['buttery', .82], erkek_genc: ['buttery', .95], cocuk: ['glassy', 1.05] };
+function caption(line){ const c = $('#caption'); c.textContent = ''; if (line.speaker && line.speaker !== 'anlatici'){ const w = document.createElement('span'); w.className = 'who'; w.textContent = line.speaker; c.append(w); } c.append(document.createTextNode(line.text)); c.classList.add('on'); }
+async function say(line, sig){
+  if (sig?.aborted) return;
+  const ch = (S.dream?.characters || []).find(c => c.name === line.speaker);
+  const [voice, rate] = VOICE[line.speaker === 'anlatici' || !ch ? 'anlatici' : ch.voice] || VOICE.anlatici;
+  caption(line);
+  const onAbort = () => { try { tts?.stop(); } catch {} try { speechSynthesis.cancel(); } catch {} };
+  sig?.addEventListener('abort', onAbort);
+  try {
+    if (tts) await tts.speak(line.text, { voice, rate, language: 'tr' });
+    else await new Promise(r => { try { const u = new SpeechSynthesisUtterance(line.text); u.lang = 'tr-TR'; u.rate = rate; u.onend = u.onerror = r; speechSynthesis.speak(u); } catch { r(); } setTimeout(r, 1800 + line.text.length * 110); });
+  } catch (e) { await wait(1200 + line.text.length * 70, sig); }
+  sig?.removeEventListener('abort', onAbort);
+  setTimeout(() => $('#caption').classList.remove('on'), 900);
+}
+
+/* ---------------- Yönetmen ---------------- */
+const FORMAT = `Yalnızca JSON döndür, başka hiçbir şey yazma. Biçim:
+{"title":"kısa başlık","emotion":"baskın duygu","characters":[{"name":"...","relation":"...","voice":"kadin_yasli|kadin_genc|erkek_yasli|erkek_genc|cocuk"}],
+"scenes":[{"place":"mekânın kısa adı","world":"bulut|deniz|oda|orman|gece|cayir","figure":true|false,"mood":{"tint":"#rrggbb","speed":0-1,"darkness":0-1,"warp":0-1},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici ya da karakter adı","text":"..."}]}],
+"awakening":["uyanışta 2 kısa cümle"]}
+4-6 sahne. Her sahnede 2-4 satır. world, görsel motorun çizebildiği dünya türüdür: mekâna en yakın olanı seç (ev içi=oda, sahil/su=deniz, gökyüzü/uçmak=bulut, gece/yıldız=gece, doğa/bahçe=cayir, ağaçlar=orman). figure: o sahnede rüyadaki kişi uzakta belli belirsiz görünüyorsa true.`;
+const RULES = `Sen Dream Machine'in rüya yönetmenisin. Bir insanın rüyasını, onun içinde yaşıyormuş gibi hissedeceği bir deneyime dönüştürürsün.
+- Rüyanın görüntüsünü değil, nasıl hissettirdiğini kur: duygu, akışkanlık, tuhaf ama tutarlı rüya mantığı.
+- Anlatıcı (speaker "anlatici") ikinci tekil şahısla, kısa, yavaş, fısıltı gibi Türkçe cümleler kurar ("Koridor uzuyor… sonunda bir ışık var."). En fazla 16 kelime.
+- Rüyadaki kişiler kendi ağızlarından, sıcak ve kişiye özgü konuşur; görsel olarak yalnızca uzak, bulanık bir silüettir.
+- Sahneler birbirine erir, mekânlar birbirine dönüşebilir. mood rengi ve karanlığı duyguya uysun.
+- Uyanış yumuşak: kişiyi nazikçe geri getir, rüyaya sonra dönebileceğini hissettir.`;
+async function direct(gate, text){
+  if (!sample) return demo(gate, text);
+  const ask = gate === 1
+    ? `KAPI 1 — "Rüyama dön". Kişi gördüğü bir rüyayı anlattı. Bu rüyaya SADIK kal: aynı mekânlar, aynı kişiler, aynı duygu. Rüyanın en güçlü anını uzat; yarım kalanı yaşamasına alan aç.\n\nAnlatım:\n"""${text}"""`
+    : `KAPI 2 — "Bir rüyaya gir". Kişi nasıl hissetmek istediğini söyledi. Bu duygudan YENİ, kişisel bir rüya kur.${journalHints() ? '\nÖnceki rüyalarından tekrar eden semboller (yumuşakça sızabilir): ' + journalHints() : ''}\n\nİstenen his:\n"""${text}"""`;
+  try { const d = await sample.json(`${RULES}\n\n${ask}\n\n${FORMAT}`, { modelTier: 'default', cache: false }); if (d?.scenes?.length) return d; }
+  catch (e) { console.warn('yönetmen', e); }
+  return demo(gate, text);
+}
+async function react(said){
+  const d = S.dream, cur = d.scenes[S.i] || {};
+  if (sample && !d.demo){
+    try {
+      const r = await sample.json(`${RULES}\n\nKişi şu anda rüyanın içinde. Rüya: "${d.title}" (${d.emotion}). Karakterler: ${JSON.stringify(d.characters)}. Şu anki sahne: ${JSON.stringify({ place: cur.place, lines: cur.lines })}. Kalan sahneler: ${JSON.stringify(d.scenes.slice(S.i + 1).map(s => s.place))}.\n\nKişi rüyanın içinde yüksek sesle şunu söyledi:\n"""${said}"""\n\nRüya mantığıyla cevap ver. Bir karaktere seslendiyse o karakter cevap versin. Bir şey yapmak istediyse dünya bunu kendi bildiği gibi, biraz beklenmedik biçimde gerçekleştirsin. Sonra kalan rüyayı yeniden yaz; ilk sahne kişinin söylediğinin sonucu olsun.\n\nYalnızca JSON döndür: {"effect":"titreme|isik|karanlik","lines":[{"speaker":"...","text":"..."}],"next_scenes":[ ...yukarıdaki sahne biçiminde 1-4 sahne... ]}\nSahne biçimi: {"place":"","world":"bulut|deniz|oda|orman|gece|cayir","figure":false,"mood":{"tint":"#rrggbb","speed":0.3,"darkness":0.3,"warp":0.3},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici","text":""}]}`, { modelTier: 'quick', cache: false });
+      if (r?.lines) return r;
+    } catch (e) { console.warn('tepki', e); }
+  }
+  const ch = d.characters?.[0];
+  return { effect: 'titreme', lines: [ch && /\?|anne|baba|sen/i.test(said) ? { speaker: ch.name, text: 'Buradayım. Hep buradaydım, sen sadece sesimi unuttun.' } : { speaker: 'anlatici', text: 'Söylediğin şey havada asılı kalıyor… sonra dünya ona doğru eğiliyor.' }],
+    next_scenes: [{ place: 'Söylediğin şeyin içi', world: 'bulut', figure: false, mood: { tint: '#e6d2ff', speed: .3, darkness: .3, warp: .6 }, transition: 'donusum', lines: [{ speaker: 'anlatici', text: 'İstediğin oluyor… ama rüyanın bildiği şekilde.' }] }, ...d.scenes.slice(S.i + 1)] };
+}
+function demo(gate, text){
+  const L = (s, t) => ({ speaker: s, text: t });
+  if (gate === 2) return { demo: true, title: 'Hafiflik', emotion: text || 'özgürlük', characters: [{ name: 'Ses', relation: 'tanıdık biri', voice: 'kadin_genc' }], scenes: [
+    { place: 'Bulutların üstündeki çayır', world: 'cayir', mood: { tint: '#ffcf9a', speed: .3, darkness: .15, warp: .2 }, transition: 'isik', lines: [L('anlatici','Ayaklarının altında çimen var… ama çimenin altında gökyüzü.'), L('anlatici','Rüzgâr seni hafifçe yukarı çekiyor. Direnmene gerek yok.')] },
+    { place: 'Gökyüzü', world: 'bulut', figure: true, mood: { tint: '#b9d4ff', speed: .4, darkness: .1, warp: .35 }, transition: 'erime', lines: [L('anlatici','Uzakta biri var. Sana el sallıyor gibi.'), L('Ses','Acele etme. Burada zaman seni bekler.')] },
+    { place: 'Işıktan deniz', world: 'deniz', mood: { tint: '#c9b2ff', speed: .2, darkness: .25, warp: .25 }, transition: 'donusum', lines: [L('anlatici','Suya dokunuyorsun. Su sıcak, ışık parmaklarından yukarı tırmanıyor.'), L('anlatici','Hiçbir şey istemen gerekmiyor. Her şey zaten burada.')] },
+    { place: 'Yıldızların arası', world: 'gece', figure: true, mood: { tint: '#ff9fc0', speed: .15, darkness: .35, warp: .15 }, transition: 'erime', lines: [L('Ses','Bunu hatırlayacaksın. Hepsini değil… ama hissini.'), L('anlatici','Gözlerin ağırlaşıyor, ama bu sefer rüyanın içinde.')] }],
+    awakening: ['Işık çoğalıyor… sesler uzaklaşıyor.', 'Hafifliği yanında getiriyorsun. Buraya istediğin zaman dönebilirsin.'] };
+  return { demo: true, title: 'Çocukluk evindeki deniz', emotion: 'özlem ve huzur', characters: [{ name: 'Anneannem', relation: 'çocukluktan sevilen biri', voice: 'kadin_yasli' }], scenes: [
+    { place: 'Çocukluk evinin koridoru', world: 'oda', mood: { tint: '#ffd09a', speed: .25, darkness: .35, warp: .2 }, transition: 'karanlik', lines: [L('anlatici','Bu koridoru tanıyorsun. Yer tahtaları hâlâ aynı yerden gıcırdıyor.'), L('anlatici','Mutfaktan bir koku geliyor… çok tanıdık.')] },
+    { place: 'Mutfak', world: 'oda', figure: true, mood: { tint: '#ffbf80', speed: .2, darkness: .25, warp: .15 }, transition: 'erime', lines: [L('anlatici','Pencerenin önünde biri duruyor. Yüzünü göremiyorsun ama kim olduğunu biliyorsun.'), L('Anneannem','Geldin mi yavrum? Gel, otur biraz. Çay demlendi.')] },
+    { place: 'Kapının ardındaki deniz', world: 'deniz', figure: true, mood: { tint: '#8fd8ff', speed: .3, darkness: .2, warp: .4 }, transition: 'donusum', lines: [L('anlatici','Arka kapıyı açıyorsun. Bahçe yok… deniz var. Ve bu hiç tuhaf gelmiyor.'), L('Anneannem','Hep buradaydı. Sen büyüyünce görmez oldun.')] },
+    { place: 'Gün batımında sahil', world: 'deniz', figure: true, mood: { tint: '#ffa58c', speed: .15, darkness: .3, warp: .15 }, transition: 'erime', lines: [L('anlatici','Yan yana oturuyorsunuz. Konuşmanıza gerek yok.'), L('Anneannem','Ne zaman istersen gel. Kapıyı hep açık bırakırım.')] }],
+    awakening: ['Deniz yavaşça uzaklaşıyor… çayın kokusu hâlâ burada.', 'Uyanıyorsun. Kapı açık kaldı; istediğin zaman geri dönebilirsin.'] };
+}
+
+/* ---------------- Günlük (yalnızca bu tarayıcıda) ---------------- */
+const journal = () => { try { return JSON.parse(localStorage.getItem('dm-journal') || '[]'); } catch { return []; } };
+const saveJournal = d => { try { const j = journal().filter(x => x.id !== d.id); j.unshift(d); localStorage.setItem('dm-journal', JSON.stringify(j.slice(0, 20))); } catch {} };
+const journalHints = () => { const c = {}; journal().forEach(d => (d.scenes || []).forEach(s => c[s.place] = (c[s.place] || 0) + 1)); return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]).join(', '); };
+
+/* ---------------- Akış ---------------- */
+const S = { gate: 1, dream: null, i: 0, in: false, ctl: null, reacting: false };
+const show = id => document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+const veil = k => $('#veil').className = k || '';
+setMood({ warp: .3, darkness: .45, speed: .2 });
+
+$('#start').onclick = async () => { initAudio(); ambient('gece', .5); fade(.5, 6); await ready; show('s-gates'); };
+document.querySelectorAll('.gate').forEach(b => b.onclick = () => openTell(+b.dataset.gate));
+$('#back').onclick = () => show('s-gates');
+function openTell(g){
+  S.gate = g;
+  $('#tell-hint').textContent = g === 1 ? 'Rüyanı anlat. Neredeydin, kimler vardı, en çok ne hissettin? Hatırladığın kadarı yeter.' : 'Bu gece nasıl hissetmek istiyorsun? Birkaç kelime yeter.';
+  $('#tell').placeholder = g === 1 ? 'Çocukluk evimdeydim, koridor bitmiyordu. Mutfakta anneannem vardı, arka kapıyı açınca deniz çıktı…' : 'hafif… özgür… biri bana sarılsın…';
+  $('#tell').value = '';
+  const j = $('#journal'); j.textContent = '';
+  if (g === 1) journal().filter(d => d.gate === 1).slice(0, 5).forEach(d => { const b = document.createElement('button'); b.textContent = '☾ ' + d.title + ' — tekrar dön'; b.onclick = () => sleepInto(null, d); j.append(b); });
+  show('s-tell');
+}
+let tellLive = false;
+$('#mic').onclick = () => {
+  if (!dict) return;
+  if (tellLive){ dict.stop().catch(() => {}); return; }
+  const base = $('#tell').value; let finals = '';
+  const offF = dict.onFinal(({ text }) => { finals += (finals ? ' ' : '') + text; $('#tell').value = (base ? base + ' ' : '') + finals; });
+  const offP = dict.onPartial(({ text }) => { $('#tell').value = (base ? base + ' ' : '') + finals + (finals ? ' ' : '') + text; });
+  const offS = dict.onState(({ state }) => { tellLive = state !== 'idle'; $('#mic').classList.toggle('live', tellLive); $('#mic').textContent = tellLive ? '● dinliyorum, durdurmak için tıkla' : 'Sesle anlat'; if (state === 'idle'){ offF(); offP(); offS(); } });
+  dict.start({ language: 'tr-TR' }).catch(() => { offF(); offP(); offS(); });
+};
+$('#sleep').onclick = () => { const t = $('#tell').value.trim(); if (!t){ $('#tell').focus(); return; } if (tellLive) dict.stop().catch(() => {}); sleepInto(t); };
+
+async function sleepInto(text, saved){
+  show(null); veil('black'); fade(.7, 8); ambient('sessizlik', .9); $('#caption').classList.remove('on');
+  const req = saved ? Promise.resolve(saved) : direct(S.gate, text);
+  for (const t of ['Gözlerini kapat… ve yavaşça nefes al.', 'Bedenin ağırlaşıyor. Sesler uzaklaşıyor.', 'Şimdi… bırak.']){ await say({ speaker: 'anlatici', text: t }); await wait(1600); }
+  let d = await req;
+  if (!saved){ d = { ...d, id: Date.now().toString(36), gate: S.gate, narration: text, createdAt: new Date().toISOString() }; saveJournal(d); }
+  S.dream = JSON.parse(JSON.stringify(d)); dream();
+}
+
+async function dream(){
+  S.in = true; W.frozen = false;
+  $('#help').classList.add('on'); setTimeout(() => $('#help').classList.remove('on'), 9000);
+  $('#talk').classList.add('on'); $('#wake-btn').classList.add('on');
+  for (S.i = 0; S.i < S.dream.scenes.length; S.i++){
+    if (!S.in) return;
+    const sc = S.dream.scenes[S.i];
+    ambient(sc.world, sc.mood?.darkness ?? .3);
+    const tr = goTo(sc, S.i === 0 ? 6 : 10);
+    if (S.i === 0) veil('clear');
+    await wait(S.i === 0 ? 3000 : 4500);
+    for (const line of sc.lines || []){
+      if (!S.in) return;
+      const ctl = S.ctl = new AbortController();
+      await say(line, ctl.signal); await wait(2000 + Math.random() * 1800, ctl.signal);
+      while (S.reacting && S.in) await wait(300);
+    }
+    await tr;
+    const end = Date.now() + 12000; while ((Date.now() < end || S.reacting) && S.in) await wait(300);
+  }
+  wake();
+}
+
+async function respond(said){
+  if (!said || !S.in) return;
+  S.reacting = true; S.ctl?.abort(); W.pulse = .8;
+  caption({ speaker: 'sen', text: said });
+  try {
+    const r = await react(said);
+    if (r.effect === 'isik') W.flash = .7; else if (r.effect === 'karanlik') W.tgt.dark = .9; else W.pulse = 1;
+    if (Array.isArray(r.next_scenes) && r.next_scenes.length) S.dream.scenes = [...S.dream.scenes.slice(0, S.i + 1), ...r.next_scenes];
+    for (const l of r.lines || []){ if (!S.in) break; await say(l); await wait(1200); }
+  } finally { S.reacting = false; }
+}
+
+/* Konuşma: basılı tut */
+let talkOn = false, heard = '';
+function talkStart(){
+  if (!S.in || S.reacting || talkOn) return;
+  if (!dict){ $('#whisper').classList.add('on'); $('#whisper').focus(); return; }
+  talkOn = true; heard = ''; S.ctl?.abort();
+  const offF = dict.onFinal(({ text }) => heard += (heard ? ' ' : '') + text);
+  const offS = dict.onState(({ state }) => { if (state === 'idle'){ offF(); offS(); talkOn = false; $('#talk').classList.remove('live'); respond(heard.trim()); } });
+  $('#talk').classList.add('live');
+  dict.start({ language: 'tr-TR' }).catch(() => { offF(); offS(); talkOn = false; $('#talk').classList.remove('live'); $('#whisper').classList.add('on'); $('#whisper').focus(); });
+}
+function talkEnd(){ if (talkOn) dict.stop().catch(() => {}); }
+$('#talk').addEventListener('pointerdown', e => { e.preventDefault(); talkStart(); });
+$('#talk').addEventListener('pointerup', talkEnd); $('#talk').addEventListener('pointerleave', talkEnd);
+addEventListener('keydown', e => {
+  if (!S.in || document.activeElement === $('#whisper')) return;
+  if (e.code === 'Space'){ e.preventDefault(); if (!e.repeat) talkStart(); }
+  if (e.code === 'Escape') wake();
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && S.in && document.activeElement !== $('#whisper')) talkEnd(); });
+$('#whisper').addEventListener('keydown', e => { if (e.key === 'Enter'){ const v = e.target.value.trim(); e.target.value = ''; e.target.classList.remove('on'); e.target.blur(); respond(v); } if (e.key === 'Escape'){ e.target.classList.remove('on'); e.target.blur(); } });
+$('#wake-btn').onclick = () => wake();
+
+async function wake(){
+  if (!S.in) return;
+  S.in = false; S.ctl?.abort(); try { tts?.stop(); } catch {} if (talkOn) dict?.stop().catch(() => {});
+  $('#talk').classList.remove('on'); $('#wake-btn').classList.remove('on'); $('#whisper').classList.remove('on');
+  W.frozen = true; W.figT = 0; setMood({ warp: .1, darkness: 0, speed: .05 }); ambient('sessizlik', 0); veil('white');
+  for (const t of S.dream.awakening || []){ await say({ speaker: 'anlatici', text: t }); await wait(1200); }
+  fade(.25, 6); await wait(2000); veil(''); $('#caption').classList.remove('on');
+  $('#wake-title').textContent = '☾ ' + S.dream.title; show('s-wake');
+}
+$('#again').onclick = () => sleepInto(null, journal().find(d => d.id === S.dream.id) || S.dream);
+$('#home').onclick = () => { ambient('gece', .5); fade(.5, 3); show('s-gates'); };
+}
+</script>
