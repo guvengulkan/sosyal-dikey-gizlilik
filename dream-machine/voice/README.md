@@ -10,10 +10,11 @@ GTX 1050 Ti gibi küçük bir ekran kartında motor bir cümleyi onlarca saniyed
 yetişmez. Bu yüzden:
 
 1. Claude rüyayı yazınca Dream Machine **bütün satırları** köprüye yollar (`/prepare`).
-2. Köprü her ses için tek bir toplu okuma yapar, okumayı satır satır keser, `voice/work/cache/` içine koyar.
-3. Bu sırada ekranda "Sesler uyanıyor… 3 / 18" görünür. **Beklemeden gir** dersen hazır olmayan
-   satırlar tarayıcı sesiyle okunur.
-4. Aynı cümle bir daha gelirse önbellekten anında çalar. Giriş cümleleri köprü açılırken hazırlanır.
+2. Köprü hepsini, sesler karışık olsa da, **tek motor oturumunda** okutur (`dm_motor.py`, kabın içinde çalışır):
+   model bir kez yüklenir. Önce **ilk sahne** okunur; o hazır olunca rüyaya girersin, kalanı rüya sürerken hazırlanır.
+3. Henüz hazır olmayan bir satıra gelinirse rüya bir an "bekler" (en fazla 2 dk), sonra o satır gelir.
+   **Beklemeden gir** dersen hazırlık sürer ama ilk satırlar gecikebilir.
+4. Okunan her satır `voice/work/cache/` içinde kalır; aynı cümle bir daha anında çalar.
 
 Rüya içinde senin sözüne verilen anlık cevaplar önceden bilinemediği için şimdilik tarayıcı sesiyle okunur.
 

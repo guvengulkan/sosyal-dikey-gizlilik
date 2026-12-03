@@ -115,7 +115,8 @@ export class DreamAudio {
     const v = VOICES[vkey] || VOICES.anlatici;
 
     if (this.useServerTts) {
-      try {
+      const until = Date.now() + 120_000; // satır hâlâ okunuyorsa en fazla 2 dk bekle
+      for (;;) try {
         const r = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: line.text, voice: v.server, language: "tr" }), signal });
         if (r.status === 200) {
           const audio = await this.ctx.decodeAudioData(await r.arrayBuffer());
@@ -123,7 +124,15 @@ export class DreamAudio {
         }
         // 204 + X-TTS: off → yerel ses hiç yok; düz 204 → yalnızca bu satır henüz hazır değil.
         if (r.status === 204 && r.headers.get("X-TTS") === "off") this.useServerTts = false;
-      } catch (e) { if (signal?.aborted) return; }
+        if (r.status === 204 && r.headers.get("X-Pending") && Date.now() < until) {
+          this.onWaiting?.(true);
+          await new Promise((ok) => setTimeout(ok, 1500));
+          if (signal?.aborted) return;
+          continue;
+        }
+        break;
+      } catch (e) { if (signal?.aborted) return; break; }
+      this.onWaiting?.(false);
     }
     return this.#browserSpeak(line.text, v, signal);
   }

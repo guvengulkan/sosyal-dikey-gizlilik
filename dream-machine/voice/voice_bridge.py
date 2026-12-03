@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Dream Machine <-> VoxCPM2 (Türkçe ses tasarımı) köprüsü.
 
-VoxCPM2 motoru her işte yeniden yüklenir ve GTX 1050 Ti'de bir cümle onlarca saniye sürer. Bu yüzden köprü
-rüyanın tüm satırlarını ÖNCEDEN, ses başına tek bir toplu okumayla hazırlar; motorun ozet.json'undaki satır
-zamanlarına göre okumayı satır satır kesip önbelleğe koyar. Rüya sırasında /tts yalnızca önbellekten cevap verir;
-hazır olmayan satır için 204 döner ve Dream Machine o satırı yedek sesle okur.
+VoxCPM2 motoru her açılışta modeli yeniden yükler ve GTX 1050 Ti'de yavaştır. Bu yüzden köprü rüyanın tüm
+satırlarını ÖNCEDEN, bütün sesler karışık TEK motor oturumunda okutur (dm_motor.py): önce ilk sahne, sonra kalanı.
+Rüya sırasında /tts yalnızca önbellekten cevap verir. Satır hâlâ okunuyorsa 204 + "X-Pending: 1" (Dream Machine
+biraz bekler), hiç istenmemişse düz 204 (Dream Machine o satırı yedek sesle okur).
 
 Yalnızca Python standart kütüphanesi. Çalıştır:  python3 voice_bridge.py
 Uç noktalar (127.0.0.1:5174):
-  POST /prepare   {"lines":[{"text":"...","voice":"narrator"}, ...]}  -> {"job":"<id>","total":N,"cached":K}
-  GET  /prepare/<id>                                                 -> {"state":"queued|running|done|error",...}
+  POST /prepare   {"lines":[{"text":"...","voice":"narrator"}, ...], "first": n}  -> {"job":"<id>","total":N,...}
+  GET  /prepare/<id>                       -> {"state":"queued|running|done|error","done":k,"first_ready":bool,...}
   POST /tts       {"text":"...","voice":"narrator"}                   -> audio/wav (önbellekte varsa) ya da 204
   GET  /status                                                       -> sağlık ve ses eşlemesi
 """
@@ -22,7 +22,6 @@ import subprocess
 import threading
 import time
 import uuid
-import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -84,51 +83,56 @@ def cached(voice: str, text: str):
 
 
 # ---------------------------------------------------------------- motor çağrısı
-def run_engine(vid: str, lines: list, job_dir: Path) -> dict:
-    """Bir ses için tüm satırları tek okumada üretir; ozet.json'u döndürür."""
-    name = re.sub(r"[^a-zA-Z0-9_]", "_", vid)
-    (job_dir / f"{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    out_rel = f"{name}_out"
-    cmd = CONFIG["engine_command"] + [
-        "python", "-m", "ses_tasarim.oku", "--ses", vid,
-        "--metin", f"@/dm/{job_dir.name}/{name}.txt", "--cikti", f"/dm/{job_dir.name}/{out_rel}",
-    ]
+# dm_motor.py kabın içinde çalışır: farklı seslerin satırlarını TEK motor oturumunda okur (model bir kez yüklenir)
+# ve her satırı ayrı wav yazar. Köprü onu iş klasörlerinin yanına (/dm) koyar.
+RUNNER = HERE / "dm_motor.py"
+
+
+def run_engine(items: list, job_dir: Path, tag: str, on_progress) -> dict:
+    """items: [{"key","voice","text"}]. Wav'ları önbelleğe taşır; motorun özetini döndürür."""
+    (JOBS / "dm_motor.py").write_bytes(RUNNER.read_bytes())
+    out_rel = f"{tag}_out"
+    istek = {"cikti": f"/dm/{job_dir.name}/{out_rel}",
+             "satirlar": [{"id": it["key"], "ses": voice_id(it["voice"]), "metin": clean(it["text"])} for it in items]}
+    (job_dir / "istek.json").write_text(json.dumps(istek, ensure_ascii=False), encoding="utf-8")
+    progress_file = job_dir / "ilerleme.json"
+    progress_file.unlink(missing_ok=True)
+    cmd = CONFIG["engine_command"] + ["python", "/dm/dm_motor.py", f"/dm/{job_dir.name}/istek.json"]
     cmd = [c.replace("{WORK_JOBS}", str(JOBS)) for c in cmd]
-    log = job_dir / f"{name}.log"
+    log = job_dir / f"{tag}.log"
+    started = time.time()
     with log.open("w", encoding="utf-8") as fh:
-        proc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=60 * 60)
+        proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT)
+        while proc.poll() is None:
+            time.sleep(1.5)
+            try:
+                on_progress(json.loads(progress_file.read_text())["done"])
+            except (OSError, ValueError, KeyError):
+                pass
+            if time.time() - started > 60 * 60:
+                proc.kill()
     if proc.returncode != 0:
         tail = log.read_text(encoding="utf-8", errors="replace")[-1500:]
         raise RuntimeError(f"motor hata kodu {proc.returncode}:\n{tail}")
     out = job_dir / out_rel
-    return json.loads((out / "ozet.json").read_text(encoding="utf-8")), out / "okuma.wav"
-
-
-def split_into_cache(summary: dict, wav_path: Path, voice: str, originals: list) -> int:
-    rows = summary.get("satirlar") or []
-    if len(rows) != len(originals):
-        raise RuntimeError(f"satır sayısı uyuşmadı: {len(rows)} kayıt, {len(originals)} satır")
-    with wave.open(str(wav_path), "rb") as src:
-        params = src.getparams()
-        rate, width, ch = src.getframerate(), src.getsampwidth(), src.getnchannels()
-        frames = src.readframes(src.getnframes())
-    step = width * ch
-    pad = int(0.12 * rate)  # kelime kuyruğu kesilmesin
-    for row, text in zip(rows, originals):
-        a = max(0, int(row["t0"] * rate) - pad)
-        b = min(len(frames) // step, int(row["t1"] * rate) + pad)
-        target = CACHE / f"{key(voice, text)}.wav"
-        tmp = target.with_suffix(".tmp")
-        with wave.open(str(tmp), "wb") as dst:
-            dst.setparams(params)
-            dst.writeframes(frames[a * step:b * step])
-        tmp.replace(target)
-    return len(rows)
+    for it in items:
+        wav = out / f"{it['key']}.wav"
+        if wav.is_file():
+            wav.replace(CACHE / f"{it['key']}.wav")
+    try:
+        summary = json.loads((job_dir / "sonuc.json").read_text())
+    except (OSError, ValueError):
+        summary = {}
+    print(f"[köprü] {len(items)} satır {round(time.time() - started)} sn'de hazır "
+          f"(motor {summary.get('motor_sn', '?')} sn, {summary.get('ses', '?')} ses)", flush=True)
+    return summary
 
 
 # ---------------------------------------------------------------- iş kuyruğu (GPU tek iş)
 jobs = {}
 work_q = queue.Queue()
+pending = set()  # sırada ya da okunmakta olan satır anahtarları; /tts bunlar için "bekle" der
+lock = threading.Lock()
 
 
 def worker():
@@ -140,50 +144,74 @@ def worker():
         job_dir = JOBS / job_id
         job_dir.mkdir(parents=True, exist_ok=True)
         try:
-            by_voice = {}
-            for line in job["lines"]:
-                if not cached(line["voice"], line["text"]):
-                    by_voice.setdefault(voice_id(line["voice"]), []).append(line)
-            for vid, items in by_voice.items():
-                seen, uniq = set(), []
-                for it in items:  # aynı satır iki kez okunmasın
-                    k = key(it["voice"], it["text"])
-                    if k not in seen:
-                        seen.add(k)
-                        uniq.append(it)
-                job["current"] = vid
-                summary, wav_path = run_engine(vid, [clean(it["text"]) for it in uniq], job_dir)
-                split_into_cache(summary, wav_path, uniq[0]["voice"], [it["text"] for it in uniq])
-                job["done"] += len(uniq)
+            items = [it for it in job["items"] if not (CACHE / f"{it['key']}.wav").is_file()]
+            first = job.get("first", 0)
+            # önce ilk sahne (kısa okuma: kişi rüyaya erken girer), sonra kalanı arka planda
+            chunks = [items[:first], items[first:]] if 0 < first < len(items) else [items]
+            for n, chunk in enumerate(chunks):
+                if not chunk:
+                    continue
+                base = job["done"]
+
+                def prog(d, base=base):
+                    job["done"] = min(base + d, job["total"])
+
+                run_engine(chunk, job_dir, f"parca{n + 1}", prog)
+                job["done"] = base + len(chunk)
+                with lock:
+                    pending.difference_update(it["key"] for it in chunk)
+                if n == 0:
+                    job["first_ready"] = True
             job["state"] = "done"
         except Exception as err:  # iş başarısız olsa da Dream Machine yedek sesle sürer
             job["state"] = "error"
             job["error"] = str(err)
             print(f"[köprü] iş {job_id} hatası: {err}", flush=True)
+        with lock:
+            pending.difference_update(it["key"] for it in job["items"])
+        job["first_ready"] = True
         job["finished"] = time.time()
-        job.pop("current", None)
         work_q.task_done()
 
 
-def enqueue(lines: list) -> dict:
-    lines = [{"text": str(l.get("text", "")), "voice": str(l.get("voice", "narrator"))}
-             for l in lines if clean(l.get("text", ""))]
-    todo = [l for l in lines if not cached(l["voice"], l["text"])]
+def enqueue(lines: list, first: int = 0) -> dict:
+    """lines sırayla (rüyadaki sırasıyla) gelir; ilk `first` satır önce okunur."""
+    items, seen, first_keys = [], set(), set()
+    for i, l in enumerate(lines):
+        text, voice = str(l.get("text", "")), str(l.get("voice", "narrator"))
+        if not clean(text):
+            continue
+        k = key(voice, text)
+        if i < first:
+            first_keys.add(k)
+        if k in seen or (CACHE / f"{k}.wav").is_file():
+            continue
+        with lock:
+            if k in pending:  # başka bir işte zaten okunuyor
+                continue
+        seen.add(k)
+        items.append({"key": k, "voice": voice, "text": text})
+    cached_n = len({key(str(l.get("voice", "narrator")), str(l.get("text", ""))) for l in lines}) - len(items)
+    first_n = sum(1 for it in items if it["key"] in first_keys)
+    items.sort(key=lambda it: it["key"] not in first_keys)  # ilk sahnenin satırları başa (sıra korunur)
     job_id = uuid.uuid4().hex[:10]
-    uniq = {key(l["voice"], l["text"]) for l in todo}
-    jobs[job_id] = {"state": "done" if not todo else "queued", "total": len(uniq), "done": 0,
-                    "cached": len(lines) - len(todo), "lines": todo, "created": time.time()}
-    if todo:
+    jobs[job_id] = {"state": "done" if not items else "queued", "total": len(items), "done": 0, "first": first_n,
+                    "first_ready": not first_n or not items, "cached": cached_n, "items": items, "created": time.time()}
+    if items:
+        with lock:
+            pending.update(it["key"] for it in items)
         work_q.put(job_id)
-    return {"job": job_id, "total": len(uniq), "cached": len(lines) - len(todo), "state": jobs[job_id]["state"]}
+    return {"job": job_id, "total": len(items), "first": first_n, "cached": cached_n, "state": jobs[job_id]["state"]}
 
 
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body=b"", ctype="application/json; charset=utf-8"):
+    def _send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
+        for h, v in (extra or {}).items():
+            self.send_header(h, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -204,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
             job = jobs.get(self.path.rsplit("/", 1)[-1])
             if not job:
                 return self._send(404, {"error": "iş yok"})
-            view = {k: v for k, v in job.items() if k != "lines"}
+            view = {k: v for k, v in job.items() if k != "items"}
             return self._send(200, view)
         self._send(404, {"error": "bulunamadı"})
 
@@ -214,11 +242,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "geçersiz JSON"})
         if self.path == "/prepare":
-            return self._send(200, enqueue(body.get("lines") or []))
+            return self._send(200, enqueue(body.get("lines") or [], int(body.get("first") or 0)))
         if self.path == "/tts":
-            p = cached(str(body.get("voice", "narrator")), str(body.get("text", "")))
+            voice, text = str(body.get("voice", "narrator")), str(body.get("text", ""))
+            p = cached(voice, text)
             if not p:
-                return self._send(204)
+                with lock:
+                    waiting = key(voice, text) in pending
+                return self._send(204, extra={"X-Pending": "1"} if waiting else None)
             return self._send(200, p.read_bytes(), "audio/wav")
         self._send(404, {"error": "bulunamadı"})
 

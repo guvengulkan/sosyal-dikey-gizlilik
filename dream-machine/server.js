@@ -154,7 +154,10 @@ const server = http.createServer(async (req, res) => {
           body: JSON.stringify({ text: body.text, voice: body.voice, language: body.language || "tr" }),
           signal: AbortSignal.timeout(60_000),
         });
-        if (r.status === 204) { res.writeHead(204); return res.end(); } // bu satır henüz hazır değil
+        if (r.status === 204) { // bu satır henüz hazır değil (X-Pending: hâlâ okunuyor)
+          res.writeHead(204, r.headers.get("x-pending") ? { "X-Pending": "1" } : {});
+          return res.end();
+        }
         if (!r.ok) throw new Error(`TTS ${r.status}`);
         res.writeHead(200, { "Content-Type": r.headers.get("content-type") || "audio/wav" });
         return res.end(Buffer.from(await r.arrayBuffer()));
@@ -171,7 +174,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const r = await fetch(`${VOICE_BRIDGE}/prepare`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lines: body.lines || [] }), signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({ lines: body.lines || [], first: body.first || 0 }), signal: AbortSignal.timeout(10_000),
         });
         return send(res, 200, await r.json());
       } catch (err) {
