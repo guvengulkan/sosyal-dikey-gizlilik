@@ -60,6 +60,13 @@
   <!-- Rüya içi: neredeyse görünmez ipuçları -->
   <div id="listen-dot"></div>
   <input id="whisper" autocomplete="off" placeholder="rüyaya fısılda…" />
+  <!-- Seslerin önceden hazırlanması (yerel ses köprüsü varsa) -->
+  <div id="prep">
+    <p class="soft" id="prep-text">Rüyan şekilleniyor…</p>
+    <div class="prep-bar"><span id="prep-fill"></span></div>
+    <button id="prep-skip" class="ghost">Beklemeden gir</button>
+  </div>
+
   <p id="dream-help" class="tiny">boşluk tuşunu basılı tut ve konuş · etrafına bakmak için sürükle · uyanmak için Esc</p>
 
   <script type="module" src="/app.js"></script>

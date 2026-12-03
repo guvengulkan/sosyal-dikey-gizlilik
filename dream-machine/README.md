@@ -50,4 +50,8 @@ o adrese şunu POST eder:
 
 ve cevap olarak ses dosyası (wav/mp3) bekler. `voice` değerleri: `narrator`,
 `female_old`, `female_young`, `male_old`, `male_young`, `child`.
-Sunucu cevap vermezse tarayıcı sesine düşülür.
+Sunucu cevap vermezse tarayıcı sesine düşülür. Sunucu bir satır için `204` dönerse
+(o satır henüz hazır değil) yalnızca o satır tarayıcı sesiyle okunur.
+
+**Türkçe yerel ses (VoxCPM2):** hazır köprü `voice/` klasöründe. Kurulum: [voice/README.md](voice/README.md).
+Kısaca: `TTS_URL=http://127.0.0.1:5174/tts` yaz, `./baslat.sh` ile ikisini birlikte başlat.

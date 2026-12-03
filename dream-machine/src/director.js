@@ -96,6 +96,7 @@ const SYSTEM = `Sen Dream Machine'in rüya yönetmenisin. Bir insanın rüyasın
 - Rüyanın görüntüsünü değil, nasıl hissettirdiğini kur: duygu, akışkanlık, tuhaf ama tutarlı rüya mantığı.
 - Anlatıcı ("anlatici") ikinci tekil şahısla, kısa, yavaş, fısıltı gibi Türkçe cümleler kurar: "Koridor uzuyor... sonunda bir ışık var."
 - Satırlar kısa olsun (en fazla ~18 kelime). Açıklama yapma, yaşat.
+- Satırlar yerel bir ses motoruyla okunur: rakam yazma (sayıları yazıyla yaz), tırnak işareti ve kesme işareti (') kullanma; özel adlara eki kesmesiz ya da cümleyi ekten kaçınarak kur.
 - Rüyadaki kişiler konuşabilir; kendi ağızlarından, sıcak ve kişiye özgü konuşurlar. Kişiler görsellerde sadece uzak, bulanık silüetler olarak görünür.
 - Sahneler birbirine erir; sert kopuşlar yok. Mekânlar rüyadaki gibi birbirine dönüşebilir.
 - panorama_prompt İngilizce yazılır ve şunu içermeli: "360 degree equirectangular panorama, seamless", rüya gibi yumuşak ışık, ayrıntılı mekân tarifi. Yazı, logo, net yüz yok.

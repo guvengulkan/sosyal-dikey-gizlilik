@@ -134,8 +134,41 @@ async function fallAsleep(body) {
   state.dream = dream; state.index = 0; state.textures.clear();
   console.log("[rüya]", dream);
   prefetch(0); prefetch(1);
+  await prepareVoices(dream);
   const tex = await textureFor(0, 60000);
   enterDream(tex);
+}
+
+// ---------- Seslerin ön hazırlığı ----------
+// Yerel ses motoru yavaş: rüyanın bütün satırlarını girmeden önce okutur. Hazır olmayan satır yedek sesle okunur.
+async function prepareVoices(dream) {
+  const chars = dream.characters || [];
+  const lines = [];
+  for (const sc of dream.scenes || []) for (const l of sc.lines || []) lines.push({ text: l.text, voice: DreamAudio.voiceFor(l, chars) });
+  for (const t of dream.awakening || []) lines.push({ text: t, voice: "narrator" });
+  let info;
+  try {
+    info = await fetch("/api/prepare-voices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) }).then((r) => r.json());
+  } catch { return; }
+  if (!info?.job || info.state === "done" || info.state === "off") return;
+
+  const box = $("#prep"), text = $("#prep-text"), fill = $("#prep-fill");
+  let skipped = false;
+  $("#prep-skip").onclick = () => { skipped = true; };
+  box.classList.add("on");
+  audio.speak({ speaker: "anlatici", text: "Rüyan şekilleniyor... bırak gelsin." });
+  const total = Math.max(1, info.total);
+  while (!skipped && state.wakeRequested === false) {
+    await sleep(3000);
+    let st;
+    try { st = await fetch(`/api/prepare-voices/${info.job}`).then((r) => r.json()); } catch { break; }
+    if (st.state === "error" || st.error) { console.warn("[ses] hazırlık hatası:", st.error); break; }
+    const pct = Math.round(((st.done || 0) / total) * 100);
+    fill.style.width = `${pct}%`;
+    text.textContent = st.state === "queued" ? "Rüyan sırada bekliyor…" : `Sesler uyanıyor… ${st.done || 0} / ${total}`;
+    if (st.state === "done") { fill.style.width = "100%"; await sleep(1200); break; }
+  }
+  box.classList.remove("on");
 }
 
 // ---------- Rüya ----------

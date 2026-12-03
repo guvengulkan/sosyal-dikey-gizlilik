@@ -101,6 +101,13 @@ export class DreamAudio {
   }
 
   /** Bir satırı seslendirir; bitince çözülür. */
+  /** Satırın sunucu ses rolünü verir (ön hazırlık için). */
+  static voiceFor(line, characters = []) {
+    const ch = characters.find((c) => c.name === line.speaker);
+    const vkey = line.speaker === "anlatici" || !ch ? "anlatici" : ch.voice;
+    return (VOICES[vkey] || VOICES.anlatici).server;
+  }
+
   async speak(line, characters = [], signal) {
     if (signal?.aborted) return;
     const ch = characters.find((c) => c.name === line.speaker);
@@ -114,7 +121,8 @@ export class DreamAudio {
           const audio = await this.ctx.decodeAudioData(await r.arrayBuffer());
           return await this.#play(audio, signal);
         }
-        if (r.status === 204) this.useServerTts = false; // yerel TTS tanımlı değil
+        // 204 + X-TTS: off → yerel ses hiç yok; düz 204 → yalnızca bu satır henüz hazır değil.
+        if (r.status === 204 && r.headers.get("X-TTS") === "off") this.useServerTts = false;
       } catch (e) { if (signal?.aborted) return; }
     }
     return this.#browserSpeak(line.text, v, signal);

@@ -1,0 +1,23 @@
+{
+  "_not": "Dream Machine ses rolleri -> VoxCPM2 ses kimlikleri. 'hazir/<ad>' hazır ses; kendi tasarladığın ses için '<ad>/<çeşit>' yaz.",
+  "map": {
+    "narrator": "hazir/belgesel_hanim",
+    "female_old": "hazir/belgesel_hanim",
+    "female_young": "hazir/cekici_spiker",
+    "male_old": "hazir/yasli_bilge",
+    "male_young": "hazir/tok_anlatici",
+    "child": "hazir/cekici_spiker"
+  },
+  "engine_command": [
+    "docker", "run", "--rm", "--gpus", "all",
+    "-v", "voxcpm2-data:/data",
+    "-v", "{WORK_JOBS}:/dm",
+    "voxcpm2-linux"
+  ],
+  "warmup_lines": [
+    "Gözlerini kapat... ve yavaşça nefes al.",
+    "Bedenin ağırlaşıyor. Sesler uzaklaşıyor.",
+    "Şimdi... bırak.",
+    "Rüyan şekilleniyor... bırak gelsin."
+  ]
+}

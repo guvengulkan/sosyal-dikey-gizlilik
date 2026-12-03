@@ -23,6 +23,8 @@ await fs.mkdir(DREAM_DIR, { recursive: true });
 
 const PANORAMA_PROVIDER = process.env.PANORAMA_PROVIDER || "pollinations";
 const TTS_URL = process.env.TTS_URL || "";
+// Ses köprüsü (voice/voice_bridge.py): TTS_URL .../tts ise hazırlık ucu aynı köke düşer.
+const VOICE_BRIDGE = process.env.VOICE_BRIDGE_URL || (TTS_URL.endsWith("/tts") ? TTS_URL.slice(0, -4) : "");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -143,7 +145,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/tts") {
-      if (!TTS_URL) return send(res, 204, "");
+      if (!TTS_URL) { res.writeHead(204, { "X-TTS": "off" }); return res.end(); }
       const body = await readJson(req);
       try {
         const r = await fetch(TTS_URL, {
@@ -152,12 +154,39 @@ const server = http.createServer(async (req, res) => {
           body: JSON.stringify({ text: body.text, voice: body.voice, language: body.language || "tr" }),
           signal: AbortSignal.timeout(60_000),
         });
+        if (r.status === 204) { res.writeHead(204); return res.end(); } // bu satır henüz hazır değil
         if (!r.ok) throw new Error(`TTS ${r.status}`);
         res.writeHead(200, { "Content-Type": r.headers.get("content-type") || "audio/wav" });
         return res.end(Buffer.from(await r.arrayBuffer()));
       } catch (err) {
         console.error("[ses] yerel TTS hatası, tarayıcı sesine düşülüyor:", err.message);
         return send(res, 204, "");
+      }
+    }
+
+    // Rüyanın tüm satırlarını ses köprüsüne önceden okut (yavaş GPU'da canlı üretim yetişmez).
+    if (req.method === "POST" && url.pathname === "/api/prepare-voices") {
+      if (!VOICE_BRIDGE) return send(res, 200, { state: "off" });
+      const body = await readJson(req);
+      try {
+        const r = await fetch(`${VOICE_BRIDGE}/prepare`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lines: body.lines || [] }), signal: AbortSignal.timeout(10_000),
+        });
+        return send(res, 200, await r.json());
+      } catch (err) {
+        console.error("[ses] köprüye ulaşılamadı:", err.message);
+        return send(res, 200, { state: "off", error: err.message });
+      }
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/api/prepare-voices/")) {
+      const id = url.pathname.split("/").pop().replace(/[^a-z0-9]/gi, "");
+      try {
+        const r = await fetch(`${VOICE_BRIDGE}/prepare/${id}`, { signal: AbortSignal.timeout(5_000) });
+        return send(res, r.status, await r.json());
+      } catch (err) {
+        return send(res, 200, { state: "error", error: err.message });
       }
     }
 
