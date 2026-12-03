@@ -99,6 +99,7 @@ const SYSTEM = `Sen Dream Machine'in rüya yönetmenisin. Bir insanın rüyasın
 - Rüyanın görüntüsünü değil, nasıl hissettirdiğini kur: duygu, akışkanlık, tuhaf ama tutarlı rüya mantığı.
 - Anlatıcı ("anlatici") ikinci tekil şahısla, kısa, yavaş, fısıltı gibi Türkçe cümleler kurar: "Koridor uzuyor... sonunda bir ışık var."
 - Satırlar kısa olsun (en fazla ~18 kelime). Açıklama yapma, yaşat.
+- Kişinin cinsiyetini bilmiyorsun: cinsiyet belirten hitap kullanma. Anlatıcı karakter değildir, speaker'ı "anlatici" olur; characters listesine yalnızca rüyadaki gerçek kişiler girer ve konuşan her kişi orada olmalı.
 - Satırlar yerel bir ses motoruyla okunur: rakam yazma (sayıları yazıyla yaz), tırnak işareti ve kesme işareti (') kullanma; özel adlara eki kesmesiz ya da cümleyi ekten kaçınarak kur.
 - Rüyadaki kişiler konuşabilir; kendi ağızlarından, sıcak ve kişiye özgü konuşurlar. Kişiler görsellerde sadece uzak, bulanık silüetler olarak görünür.
 - Sahneler birbirine erir; sert kopuşlar yok. Mekânlar rüyadaki gibi birbirine dönüşebilir.
@@ -124,10 +125,39 @@ Kişinin istediği his:
 
 const ask = (text, schema) => askJSON({ system: SYSTEM, text, schema, effort: "medium" });
 
+// ---------- Küçük modellerin tipik hatalarını toparla (Claude'da da zararsız) ----------
+const NARRATOR = /^(anlat[ıi]c[ıi]|narrator)$/i;
+function guessVoice(name) {
+  const n = name.toLocaleLowerCase("tr");
+  if (/anneanne|babaanne|nine|büyükanne|teyze|hala|yaşlı kadın/.test(n)) return "kadin_yasli";
+  if (/dede|büyükbaba|amca|dayı|yaşlı adam/.test(n)) return "erkek_yasli";
+  if (/çocuk|bebek|küçük/.test(n)) return "cocuk";
+  if (/baba|abi|ağabey|adam|oğlan|kardeş/.test(n)) return "erkek_genc";
+  return "kadin_genc";
+}
+function fixLines(lines, chars) {
+  for (const l of lines || []) {
+    const sp = String(l.speaker || "").trim();
+    if (!sp || NARRATOR.test(sp)) { l.speaker = "anlatici"; continue; }
+    let c = chars.find((x) => x.name.toLocaleLowerCase("tr") === sp.toLocaleLowerCase("tr"));
+    if (!c) chars.push((c = { name: sp, relation: "", voice: guessVoice(sp) })); // konuşan ama listede olmayan kişi
+    l.speaker = c.name;
+  }
+}
+export function tidyDream(d) {
+  d.characters ||= [];
+  for (const sc of d.scenes || []) fixLines(sc.lines, d.characters);
+  if (!d.title || /^kap[ıi]\s*\d/i.test(d.title)) d.title = d.scenes?.[0]?.place || "Rüya";
+  const aw = (d.awakening || []).filter((t) => String(t).trim().split(/\s+/).length >= 4);
+  d.awakening = aw.length >= 2 ? aw : ["Rüya yavaşça çekiliyor... nefesin seni geri getiriyor.",
+    "Gözlerini açtığında burası hâlâ seninle. İstediğin zaman geri dönebilirsin."];
+  return d;
+}
+
 export async function createDream({ gate, text, journalHints }) {
   if (!hasKey()) return { ...demoDream(gate, text), demo: true };
   try {
-    return await ask(gatePrompt(gate, text, journalHints), dreamSchema);
+    return tidyDream(await ask(gatePrompt(gate, text, journalHints), dreamSchema));
   } catch (err) {
     console.error("[yonetmen] rüya üretilemedi, demo rüyaya geçiliyor:", err.message);
     return { ...demoDream(gate, text), demo: true, error: err.message };
@@ -147,7 +177,10 @@ Kişi rüyanın içinde yüksek sesle şunu söyledi:
 
 Rüya mantığıyla cevap ver. Bir karaktere seslendiyse o karakter cevap versin. Bir şey yapmak istediyse dünya bunu kendi bildiği gibi, biraz beklenmedik biçimde gerçekleştirsin. Sonra kalan rüyayı buna göre yeniden yaz (next_scenes; ilk sahne kişinin söylediğinin sonucu olsun). Rüyanın özünü ve duygusunu koru.`;
   try {
-    return await ask(prompt, reactionSchema);
+    const r = await ask(prompt, reactionSchema);
+    fixLines(r.lines, dream.characters ||= []);
+    for (const sc of r.next_scenes || []) fixLines(sc.lines, dream.characters);
+    return r;
   } catch (err) {
     console.error("[yonetmen] tepki üretilemedi:", err.message);
     return demoReaction(dream, sceneIndex, said);

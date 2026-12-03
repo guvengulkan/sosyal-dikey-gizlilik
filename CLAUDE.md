@@ -41,8 +41,39 @@ Xubuntu 26.04.1, GTX 1050 Ti Max-Q 4 GB (sürücü 580), Docker + NVIDIA kurulu.
 - Bilinçli seçimler: ElevenLabs'tan uzak dur; Chatterbox filigran yüzünden reddedildi; filigran kaldırma yapma.
 - `.env.example` tüm ayarları açıklar. `data/` (rüya günlüğü, panoramalar, modeller) depoya girmez.
 
+## Deneme sonuçları (3 Aralık 2026, bulut oturumu, GPU yok: 4 çekirdek CPU)
+**Ollama + gemma3:4b** (`DIRECTOR_PROVIDER=ollama`):
+- Kapı 1 rüyası (mavi kapılı anneanne mutfağı → kumsal): 86 sn; Kapı 2 ("hafiflemek istiyorum"): 113 sn. Kullanıcının
+  1050 Ti'sinde daha hızlı olmalı (ölçülmedi).
+- İçerik anlatılana genel olarak sadık (mavi kapı, mutfak, deniz, kumsal, gün batımı). Ama küçük modelin hataları:
+  başlığa "KAPI 1" kopyaladı, konuşan anneanneyi characters'a koymadı, uyanışa etiket yazdı ("nazik geri dönüş"),
+  "oğlum" diye cinsiyet varsaydı, yazım hatası ("denizye"), anchors'ı İngilizce yerine Türkçe yazdı, Kapı 2'de istemdeki
+  örnek hitabı ("canım") karakter adı yaptı, sahneler 1 satırlık ve sığ.
+- Düzeltmeler: `tidyDream()` (director.js) başlığı, eksik karakterleri (adından ses tahmini: anneanne → kadin_yasli),
+  anlatıcı yazımını ve kısa uyanışı toparlar; sistem istemine cinsiyet ve anlatıcı/karakter kuralı eklendi (örnek
+  hitap kaldırıldı). Son kural değişikliği gemma ile yeniden denenmedi.
+- **Görüntü denetimi gemma3:4b ile** (`IMAGE_CHECK=on`): mavi kapı + mutfak + pencereden deniz panoramasını doğru
+  "tutuyor" diye değerlendirdi; panorama indirme dahil 62 sn (CPU).
+- Sonuç: yerel model bedava yedek olarak kullanılabilir; Türkçe rüya kalitesi Claude'un gerisinde.
+
+**Claude:** bu oturumda denenemedi. Claude API anahtarı bulut ortamına güvenli kart ile kaydedilemiyor (yalnızca
+ortam değişkeni olarak eklenebilir). Kullanıcının kendi bilgisayarında `.env` içine `ANTHROPIC_API_KEY` yazıp denemesi gerekiyor.
+
+**Diğer bulgular:** Pollinations ücretsiz katmanı 2048 yerine 1086×543 veriyor, gerçek model "sana" (flux değil),
+köşeye filigran basıyor, aynı anda ikinci isteğe 402 dönüyor (sunucuda sıraya alındı). Derinlik haritası CPU'da ~2 sn,
+paralaks çalışıyor.
+
+## Kendi bilgisayarında Claude Code ile devam etmek
+```bash
+cd ~/ai-isler/projeler/sosyal-dikey-gizlilik
+git fetch origin claude/dream-experience-interface-ylo5p1 && git checkout claude/dream-experience-interface-ylo5p1 && git pull
+claude          # Claude Code bu CLAUDE.md dosyasını otomatik okur
+```
+İlk mesaj önerisi: "CLAUDE.md'yi oku. Dream Machine'i .env'deki Claude anahtarımla çalıştırıp bir rüya deneyelim,
+sonra aynı rüyayı Ollama ile karşılaştıralım."
+
 ## Sıradaki işler
-1. Claude anahtarıyla ve Ollama (gemma3:4b) ile aynı rüyayı deneyip kalite/süre karşılaştırması.
+1. Kullanıcının makinesinde Claude anahtarıyla deneme; aynı rüyayı Ollama (gemma3:4b, GPU'da) ile karşılaştırma ve süre ölçümü.
 2. Görüntü: daha yüksek çözünürlüklü 360° servis (ör. Skybox benzeri, ücretli — kullanıcı kararı); Gaussian splat
    denemesi (tek sahne, bulutta üretim + Three.js'te gösterim).
 3. Kendi seslerini tasarlama (ör. yumuşak sesli bir anneanne) — `ses_tasarim.tasarla`.
