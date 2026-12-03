@@ -104,7 +104,7 @@ const WORLDS = ['bulut','deniz','oda','orman','gece','cayir'];
 const cv = $('#world'), gl = cv.getContext('webgl', { antialias: false });
 const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FS = `precision highp float;
-uniform vec2 R;uniform float T,yaw,pitch,mixT,warp,dark,pulse,flash,fig,wA,wB;uniform vec3 cA,cB;
+uniform vec2 R;uniform float T,yaw,pitch,mixT,warp,dark,pulse,flash,fig,wA,wB,hA,hB;uniform vec3 cA,cB;uniform sampler2D tA,tB;
 float h(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
@@ -141,6 +141,13 @@ vec3 scene(vec3 d,vec3 c,float w,float sd){
       col=mix(col,mix(c*.12,mix(c,vec3(1),.3),fi*.35),tr*(.95-fi*.25));}}
   vec3 q=floor(d*40.+vec3(0,T*.15,0));float m=h(q+sd);if(m>.988){vec3 cc=(q+.5-vec3(0,T*.15,0))/40.;float dd=length(d-normalize(cc));col+=mix(c,vec3(1),.6)*smoothstep(.012,0.,dd)*.8*(.5+.5*sin(T*3.+m*50.));}
   return col;}
+vec3 pano(sampler2D t,vec3 d,vec3 c){
+  vec2 uv=vec2(.5+atan(d.x,-d.z)/6.2831853,acos(clamp(d.y,-1.,1.))/3.1415927);
+  vec3 col=texture2D(t,uv).rgb*.4;
+  for(int i=1;i<7;i++){float fi=float(i);vec2 o=vec2(cos(fi*2.4),sin(fi*2.4))*.0025*sqrt(fi);col+=texture2D(t,uv+o*vec2(.5,1.)).rgb*.1;}
+  col=mix(col,col*mix(vec3(1.),c*1.3,.3),.5);
+  vec3 q=floor(d*40.+vec3(0,T*.15,0));float m=h(q);if(m>.99){vec3 cc=(q+.5-vec3(0,T*.15,0))/40.;col+=mix(c,vec3(1),.6)*smoothstep(.012,0.,length(d-normalize(cc)))*.6*(.5+.5*sin(T*3.+m*50.));}
+  return col;}
 vec3 figure(vec3 d,vec3 col){
   vec3 f=normalize(vec3(.25,0.,-1.));float az=atan(d.x,-d.z)-atan(f.x,-f.z);vec2 u=vec2(az,d.y+.02)*vec2(5.5,5.5);
   float body=length(vec2(u.x*1.6,max(abs(u.y+.45)-.55,0.)))-.32;float head=length(u-vec2(0.,.42))-.2;float s=min(body,head);
@@ -152,9 +159,9 @@ void main(){
   vec3 d=normalize(fw+uv.x*rt*fov+uv.y*up*fov);
   d=normalize(d+warp*.12*vec3(fbm(d*3.+T*.05)-.5,fbm(d*3.+11.+T*.04)-.5,fbm(d*3.+23.-T*.05)-.5));
   d=normalize(d+pulse*.07*vec3(sin(T*9.+d.y*20.),0.,cos(T*8.+d.x*20.)));
-  vec3 a=scene(d,cA,wA,1.),b=scene(d,cB,wB,7.);
+  vec3 a=hA>.5?pano(tA,d,cA):scene(d,cA,wA,1.),b=hB>.5?pano(tB,d,cB):scene(d,cB,wB,7.);
   float m=fbm(d*2.5+T*.08);vec3 col=mix(a,b,smoothstep(m-.25,m+.25,mixT*1.5-.25));
-  col=figure(d,col);col+=flash*vec3(1.,.96,.9);
+  if(hA<.5&&hB<.5)col=figure(d,col);col+=flash*vec3(1.,.96,.9);
   vec2 q=gl_FragCoord.xy/R;float vig=smoothstep(.95,.2,length(q-.5)*(1.2+dark));
   col*=mix(1.-dark*.8,1.,vig);col=mix(col,vec3(dot(col,vec3(.3,.59,.11))),(1.-vig)*.35);
   col+=(h(vec3(gl_FragCoord.xy,T*60.))-.5)*.03;gl_FragColor=vec4(col,1.);}`;
@@ -162,9 +169,14 @@ function sh(t, s){ const o = gl.createShader(t); gl.shaderSource(o, s); gl.compi
 const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
 const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-const U = {}; ['R','T','yaw','pitch','mixT','warp','dark','pulse','flash','fig','wA','wB','cA','cB'].forEach(k => U[k] = gl.getUniformLocation(prog, k));
+const U = {}; ['R','T','yaw','pitch','mixT','warp','dark','pulse','flash','fig','wA','wB','hA','hB','cA','cB','tA','tB'].forEach(k => U[k] = gl.getUniformLocation(prog, k));
+gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1);
+const TEX = [gl.createTexture(), gl.createTexture()]; let slotA = 0;
+function upload(tex, canvas){ gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
 const rgb = hx => { const v = parseInt((hx || '#9a88d8').replace('#',''), 16); return [(v>>16&255)/255, (v>>8&255)/255, (v&255)/255]; };
-const W = { yaw: 0, pitch: 0, mixT: 0, warp: .3, dark: .4, pulse: 0, flash: 0, fig: 0, figT: 0, wA: 4, wB: 4, cA: rgb('#6f5fc0'), cB: rgb('#6f5fc0'), speed: .2, tgt: { warp: .3, dark: .4 }, tween: null, frozen: false };
+const W = { yaw: 0, pitch: 0, mixT: 0, warp: .3, dark: .4, pulse: 0, flash: 0, fig: 0, figT: 0, wA: 4, wB: 4, hA: 0, hB: 0, cA: rgb('#6f5fc0'), cB: rgb('#6f5fc0'), speed: .2, tgt: { warp: .3, dark: .4 }, tween: null, frozen: false };
 let last = performance.now(), T = 0;
 function resize(){ const r = Math.min(devicePixelRatio || 1, 1.25); cv.width = innerWidth * r; cv.height = innerHeight * r; gl.viewport(0, 0, cv.width, cv.height); }
 addEventListener('resize', resize); resize();
@@ -175,8 +187,9 @@ function frame(now){
   W.fig += (W.figT - W.fig) * dt * .5; W.pulse *= Math.pow(.25, dt); W.flash *= Math.pow(.4, dt);
   if (W.tween && W.tween(dt) === false) W.tween = null;
   gl.uniform2f(U.R, cv.width, cv.height); gl.uniform1f(U.T, T); gl.uniform1f(U.yaw, W.yaw); gl.uniform1f(U.pitch, W.pitch + Math.sin(T * .21) * .04);
-  for (const k of ['mixT','warp','dark','pulse','flash','fig','wA','wB']) gl.uniform1f(U[k], W[k]);
+  for (const k of ['mixT','warp','dark','pulse','flash','fig','wA','wB','hA','hB']) gl.uniform1f(U[k], W[k]);
   gl.uniform3fv(U.cA, W.cA); gl.uniform3fv(U.cB, W.cB);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX[slotA]); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TEX[1 - slotA]);
   gl.drawArrays(gl.TRIANGLES, 0, 3); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -185,11 +198,12 @@ cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY };
 cv.addEventListener('pointermove', e => { if (!drag) return; W.yaw += (e.clientX - drag.x) * .003; W.pitch = Math.max(-1.1, Math.min(1.1, W.pitch - (e.clientY - drag.y) * .003)); drag = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('pointerup', () => drag = null);
 function setMood(m){ W.speed = m.speed ?? .3; W.tgt = { warp: m.warp ?? .3, dark: m.darkness ?? .3 }; }
-function goTo(scene, dur){
+function goTo(scene, dur, canvas){
+  if (canvas){ upload(TEX[1 - slotA], canvas); W.hB = 1; } else W.hB = 0;
   const w = Math.max(0, WORLDS.indexOf(scene.world)); W.wB = w; W.cB = rgb(scene.mood?.tint); W.mixT = 0; setMood(scene.mood || {});
   if (scene.transition === 'isik') W.flash = .9; if (scene.transition === 'karanlik') W.tgt.dark = .95; if (scene.transition === 'donusum') W.tgt.warp = .9;
   W.figT = scene.figure ? 1 : 0;
-  return new Promise(res => { let e = 0; W.tween = dt => { e += dt; W.mixT = Math.min(1, e / dur); if (e >= dur){ W.wA = W.wB; W.cA = W.cB; W.mixT = 0; if (!W.frozen) setMood(scene.mood || {}); res(); return false; } }; });
+  return new Promise(res => { let e = 0; W.tween = dt => { e += dt; W.mixT = Math.min(1, e / dur); if (e >= dur){ W.wA = W.wB; W.cA = W.cB; W.hA = W.hB; slotA = 1 - slotA; W.mixT = 0; if (!W.frozen) setMood(scene.mood || {}); res(); return false; } }; });
 }
 
 /* ---------------- Ses ---------------- */
@@ -249,9 +263,9 @@ async function say(line, sig){
 /* ---------------- Yönetmen ---------------- */
 const FORMAT = `Yalnızca JSON döndür, başka hiçbir şey yazma. Biçim:
 {"title":"kısa başlık","emotion":"baskın duygu","characters":[{"name":"...","relation":"...","voice":"kadin_yasli|kadin_genc|erkek_yasli|erkek_genc|cocuk"}],
-"scenes":[{"place":"mekânın kısa adı","world":"bulut|deniz|oda|orman|gece|cayir","figure":true|false,"mood":{"tint":"#rrggbb","speed":0-1,"darkness":0-1,"warp":0-1},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici ya da karakter adı","text":"..."}]}],
+"scenes":[{"place":"mekânın kısa adı","visual":"kişinin etrafında 360° ne görüldüğünün ayrıntılı tarifi: önünde, sağında, solunda, arkasında hangi nesneler, renkler, ışık; anlatımdaki somut ayrıntılara sadık","world":"bulut|deniz|oda|orman|gece|cayir","figure":true|false,"mood":{"tint":"#rrggbb","speed":0-1,"darkness":0-1,"warp":0-1},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici ya da karakter adı","text":"..."}]}],
 "awakening":["uyanışta 2 kısa cümle"]}
-4-6 sahne. Her sahnede 2-4 satır. world, görsel motorun çizebildiği dünya türüdür: mekâna en yakın olanı seç (ev içi=oda, sahil/su=deniz, gökyüzü/uçmak=bulut, gece/yıldız=gece, doğa/bahçe=cayir, ağaçlar=orman). figure: o sahnede rüyadaki kişi uzakta belli belirsiz görünüyorsa true.`;
+4-6 sahne. Her sahnede 2-4 satır. world, görsel motorun çizebildiği dünya türüdür: mekâna en yakın olanı seç (ev içi=oda, sahil/su=deniz, gökyüzü/uçmak=bulut, gece/yıldız=gece, doğa/bahçe=cayir, ağaçlar=orman). figure: o sahnede rüyadaki kişi uzakta belli belirsiz görünüyorsa true. visual alanı çok önemli: sahne bundan resmedilecek; kişinin anlattığı nesneleri, renkleri ve mekânı birebir içersin, uydurma mekân koyma.`;
 const RULES = `Sen Dream Machine'in rüya yönetmenisin. Bir insanın rüyasını, onun içinde yaşıyormuş gibi hissedeceği bir deneyime dönüştürürsün.
 - Rüyanın görüntüsünü değil, nasıl hissettirdiğini kur: duygu, akışkanlık, tuhaf ama tutarlı rüya mantığı.
 - Anlatıcı (speaker "anlatici") ikinci tekil şahısla, kısa, yavaş, fısıltı gibi Türkçe cümleler kurar ("Koridor uzuyor… sonunda bir ışık var."). En fazla 16 kelime.
@@ -271,7 +285,7 @@ async function react(said){
   const d = S.dream, cur = d.scenes[S.i] || {};
   if (sample && !d.demo){
     try {
-      const r = await sample.json(`${RULES}\n\nKişi şu anda rüyanın içinde. Rüya: "${d.title}" (${d.emotion}). Karakterler: ${JSON.stringify(d.characters)}. Şu anki sahne: ${JSON.stringify({ place: cur.place, lines: cur.lines })}. Kalan sahneler: ${JSON.stringify(d.scenes.slice(S.i + 1).map(s => s.place))}.\n\nKişi rüyanın içinde yüksek sesle şunu söyledi:\n"""${said}"""\n\nRüya mantığıyla cevap ver. Bir karaktere seslendiyse o karakter cevap versin. Bir şey yapmak istediyse dünya bunu kendi bildiği gibi, biraz beklenmedik biçimde gerçekleştirsin. Sonra kalan rüyayı yeniden yaz; ilk sahne kişinin söylediğinin sonucu olsun.\n\nYalnızca JSON döndür: {"effect":"titreme|isik|karanlik","lines":[{"speaker":"...","text":"..."}],"next_scenes":[ ...yukarıdaki sahne biçiminde 1-4 sahne... ]}\nSahne biçimi: {"place":"","world":"bulut|deniz|oda|orman|gece|cayir","figure":false,"mood":{"tint":"#rrggbb","speed":0.3,"darkness":0.3,"warp":0.3},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici","text":""}]}`, { modelTier: 'quick', cache: false });
+      const r = await sample.json(`${RULES}\n\nKişi şu anda rüyanın içinde. Rüya: "${d.title}" (${d.emotion}). Karakterler: ${JSON.stringify(d.characters)}. Şu anki sahne: ${JSON.stringify({ place: cur.place, lines: cur.lines })}. Kalan sahneler: ${JSON.stringify(d.scenes.slice(S.i + 1).map(s => s.place))}.\n\nKişi rüyanın içinde yüksek sesle şunu söyledi:\n"""${said}"""\n\nRüya mantığıyla cevap ver. Bir karaktere seslendiyse o karakter cevap versin. Bir şey yapmak istediyse dünya bunu kendi bildiği gibi, biraz beklenmedik biçimde gerçekleştirsin. Sonra kalan rüyayı yeniden yaz; ilk sahne kişinin söylediğinin sonucu olsun.\n\nYalnızca JSON döndür: {"effect":"titreme|isik|karanlik","lines":[{"speaker":"...","text":"..."}],"next_scenes":[ ...yukarıdaki sahne biçiminde 1-4 sahne... ]}\nSahne biçimi: {"place":"","visual":"360° ayrıntılı görsel tarif","world":"bulut|deniz|oda|orman|gece|cayir","figure":false,"mood":{"tint":"#rrggbb","speed":0.3,"darkness":0.3,"warp":0.3},"transition":"erime|isik|karanlik|donusum","lines":[{"speaker":"anlatici","text":""}]}`, { modelTier: 'quick', cache: false });
       if (r?.lines) return r;
     } catch (e) { console.warn('tepki', e); }
   }
@@ -295,9 +309,62 @@ function demo(gate, text){
     awakening: ['Deniz yavaşça uzaklaşıyor… çayın kokusu hâlâ burada.', 'Uyanıyorsun. Kapı açık kaldı; istediğin zaman geri dönebilirsin.'] };
 }
 
+/* ---------------- Ressam: Claude her sahneyi 360° SVG olarak çizer ---------------- */
+const PW = 2048, PH = 1024;
+function paintPrompt(sc){
+  const d = S.dream;
+  const story = d.narration ? 'Kişinin kendi anlatımı (sadık kal): «' + d.narration.slice(0, 1200) + '»\n' : '';
+  return `Sen bir rüya ressamısın. Aşağıdaki rüya sahnesini 360 derecelik eşdikdörtgen (equirectangular) bir panorama olarak SVG ile çiz.
+
+Rüya: "${d.title}" — duygu: ${d.emotion}
+${story}Sahne: ${sc.place}
+Görsel tarif: ${sc.visual || sc.place}
+Renk tonu: ${sc.mood?.tint || '#c8b8ff'}
+
+Teknik kurallar (çok önemli):
+- <svg xmlns="http://www.w3.org/2000/svg" width="${PW}" height="${PH}" viewBox="0 0 ${PW} ${PH}"> ile başla.
+- Bu bir 360° panorama: x=1024 kişinin tam önü, x=512 solu, x=1536 sağı, x=0 ve x=${PW} arkası (sol ve sağ kenar birleşir; kenarlarda kesintisiz devam eden şeyler koy: duvar, gökyüzü, deniz).
+- y=512 göz hizası/ufuk çizgisi. y=0 tam tepe (tavan/gökyüzü), y=${PH} tam ayak altı (zemin). Tavan ve zemini geniş, sade alanlar olarak doldur.
+- Önce tüm tuvali dolduran arka plan (gökyüzü ya da duvarlar ve zemin), sonra mekânın büyük ögeleri, sonra anlatımdaki somut nesneler (kapı, pencere, masa, deniz…) tam önde (x≈700-1350) ve iyi görünür büyüklükte.
+- Rüya gibi, resimsi, yumuşak: linearGradient/radialGradient, feGaussianBlur ile yumuşak ışık ve sis. Gerçekçi ayrıntı değil, güçlü biçimler ve doğru renkler.
+- İnsanlar yalnızca bulanık, yüzsüz silüetler.
+- Yazı, metin, harf yok. Dış bağlantı, resim, script yok.
+- En fazla yaklaşık 80 öge; dosya kısa kalsın.
+Yalnızca SVG kodunu döndür, başka hiçbir şey yazma.`;
+}
+async function svgToCanvas(svg){
+  const m = String(svg).match(/<svg[\s\S]*<\/svg>/i); if (!m) throw new Error('svg yok');
+  let code = m[0].replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
+  if (!/width=/.test(code.slice(0, 300))) code = code.replace(/<svg/i, `<svg width="${PW}" height="${PH}"`);
+  const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code); await img.decode();
+  const c = document.createElement('canvas'); c.width = PW; c.height = PH; const x = c.getContext('2d');
+  x.fillStyle = '#222'; x.fillRect(0, 0, PW, PH); x.drawImage(img, 0, 0, PW, PH);
+  return { canvas: c, code };
+}
+function paint(sc){
+  if (!sc) return Promise.resolve(null);
+  if (sc._p) return sc._p;
+  sc._p = (async () => {
+    if (sc.svg) { try { return (await svgToCanvas(sc.svg)).canvas; } catch {} }
+    if (!sample) return null;
+    try {
+      const r = await sample(paintPrompt(sc), { modelTier: 'default', cache: false });
+      const { canvas, code } = await svgToCanvas(r.text);
+      sc.svg = code; saveJournal(S.dream);
+      return canvas;
+    } catch (e) { console.warn('ressam', e); return null; }
+  })();
+  return sc._p;
+}
+async function canvasFor(sc, maxMs){
+  let done = false; const p = paint(sc).then(c => { done = true; return c; });
+  const hold = setTimeout(() => { if (!done){ W.tgt = { warp: .7, dark: Math.max(.5, W.tgt.dark) }; W.speed = .08; } }, 1500);
+  const c = await Promise.race([p, wait(maxMs).then(() => null)]); clearTimeout(hold); return c;
+}
+
 /* ---------------- Günlük (yalnızca bu tarayıcıda) ---------------- */
 const journal = () => { try { return JSON.parse(localStorage.getItem('dm-journal') || '[]'); } catch { return []; } };
-const saveJournal = d => { try { const j = journal().filter(x => x.id !== d.id); j.unshift(d); localStorage.setItem('dm-journal', JSON.stringify(j.slice(0, 20))); } catch {} };
+const saveJournal = d => { try { if (!d?.id) return; const clean = JSON.parse(JSON.stringify(d, (k, v) => k === '_p' ? undefined : v)); const j = journal().filter(x => x.id !== d.id); j.unshift(clean); for (let n = 12; n > 0; n -= 3){ try { localStorage.setItem('dm-journal', JSON.stringify(j.slice(0, n))); break; } catch {} } } catch {} };
 const journalHints = () => { const c = {}; journal().forEach(d => (d.scenes || []).forEach(s => c[s.place] = (c[s.place] || 0) + 1)); return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]).join(', '); };
 
 /* ---------------- Akış ---------------- */
@@ -332,11 +399,16 @@ $('#sleep').onclick = () => { const t = $('#tell').value.trim(); if (!t){ $('#te
 
 async function sleepInto(text, saved){
   show(null); veil('black'); fade(.7, 8); ambient('sessizlik', .9); $('#caption').classList.remove('on');
-  const req = saved ? Promise.resolve(saved) : direct(S.gate, text);
+  const req = (saved ? Promise.resolve(saved) : direct(S.gate, text)).then(d => {
+    if (!saved) d = { ...d, id: Date.now().toString(36), gate: S.gate, narration: text, createdAt: new Date().toISOString() };
+    S.dream = JSON.parse(JSON.stringify(d)); saveJournal(S.dream);
+    paint(S.dream.scenes[0]); paint(S.dream.scenes[1]);
+    return S.dream;
+  });
   for (const t of ['Gözlerini kapat… ve yavaşça nefes al.', 'Bedenin ağırlaşıyor. Sesler uzaklaşıyor.', 'Şimdi… bırak.']){ await say({ speaker: 'anlatici', text: t }); await wait(1600); }
-  let d = await req;
-  if (!saved){ d = { ...d, id: Date.now().toString(36), gate: S.gate, narration: text, createdAt: new Date().toISOString() }; saveJournal(d); }
-  S.dream = JSON.parse(JSON.stringify(d)); dream();
+  await req;
+  if (sample && !S.dream.demo) await say({ speaker: 'anlatici', text: 'Rüyan şekilleniyor… bırak gelsin.' });
+  dream();
 }
 
 async function dream(){
@@ -347,7 +419,10 @@ async function dream(){
     if (!S.in) return;
     const sc = S.dream.scenes[S.i];
     ambient(sc.world, sc.mood?.darkness ?? .3);
-    const tr = goTo(sc, S.i === 0 ? 6 : 10);
+    const cvs = await canvasFor(sc, S.i === 0 ? 90000 : 60000);
+    if (!S.in) return;
+    paint(S.dream.scenes[S.i + 1]);
+    const tr = goTo(sc, S.i === 0 ? 6 : 10, cvs);
     if (S.i === 0) veil('clear');
     await wait(S.i === 0 ? 3000 : 4500);
     for (const line of sc.lines || []){
@@ -369,7 +444,7 @@ async function respond(said){
   try {
     const r = await react(said);
     if (r.effect === 'isik') W.flash = .7; else if (r.effect === 'karanlik') W.tgt.dark = .9; else W.pulse = 1;
-    if (Array.isArray(r.next_scenes) && r.next_scenes.length) S.dream.scenes = [...S.dream.scenes.slice(0, S.i + 1), ...r.next_scenes];
+    if (Array.isArray(r.next_scenes) && r.next_scenes.length) { S.dream.scenes = [...S.dream.scenes.slice(0, S.i + 1), ...r.next_scenes]; paint(r.next_scenes[0]); }
     for (const l of r.lines || []){ if (!S.in) break; await say(l); await wait(1200); }
   } finally { S.reacting = false; }
 }
