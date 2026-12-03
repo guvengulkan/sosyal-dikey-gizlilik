@@ -1,0 +1,89 @@
+:root {
+  --bg: #05040a;
+  --ink: #efe9ff;
+  --soft: #b9b0d6;
+  --warm: #ffcf9a;
+  --cool: #9fd2ff;
+  --glow: rgba(214, 196, 255, 0.55);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+}
+canvas#dream { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
+canvas#dream:active { cursor: grabbing; }
+
+#veil {
+  position: fixed; inset: 0; background: #000; pointer-events: none;
+  opacity: 0.55; transition: opacity 4s ease, background-color 4s ease;
+}
+#veil.black { opacity: 1; }
+#veil.clear { opacity: 0; }
+#veil.white { background: #fff8ee; opacity: 1; transition: opacity 7s ease, background-color 7s ease; }
+
+.screen {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 1.4rem; padding: 2rem 16px;
+  text-align: center; opacity: 0; pointer-events: none; transition: opacity 1.6s ease;
+}
+.screen.visible { opacity: 1; pointer-events: auto; }
+
+h1 {
+  font-weight: 400; letter-spacing: 0.4em; text-transform: uppercase; font-size: clamp(1.6rem, 5vw, 3rem);
+  margin: 0; text-shadow: 0 0 30px var(--glow); animation: breathe 7s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: 0.65; text-shadow: 0 0 60px var(--glow); } }
+.soft { color: var(--soft); font-size: 1.15rem; max-width: 34rem; line-height: 1.6; margin: 0; }
+.tiny { color: #7d759b; font-size: 0.8rem; margin: 0; }
+
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.glow {
+  padding: 0.8rem 2.4rem; border-radius: 999px; border: 1px solid rgba(220, 205, 255, 0.35);
+  background: rgba(160, 130, 255, 0.08); box-shadow: 0 0 30px rgba(160, 130, 255, 0.15);
+  letter-spacing: 0.15em; transition: all 0.6s ease;
+}
+.glow:hover { background: rgba(160, 130, 255, 0.2); box-shadow: 0 0 50px rgba(160, 130, 255, 0.35); }
+.ghost { padding: 0.7rem 1.4rem; border-radius: 999px; border: 1px solid rgba(220, 205, 255, 0.18); color: var(--soft); }
+.ghost.on { border-color: #ff9db0; color: #ffd0da; box-shadow: 0 0 24px rgba(255, 120, 150, 0.35); }
+.link { color: #7d759b; font-size: 0.9rem; }
+.row { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+
+.gates { display: flex; gap: 2rem; flex-wrap: wrap; justify-content: center; }
+.gate {
+  width: min(16rem, 80vw); padding: 2rem 1.2rem; border-radius: 120px 120px 18px 18px;
+  border: 1px solid rgba(220, 205, 255, 0.15); background: rgba(255, 255, 255, 0.02);
+  display: flex; flex-direction: column; align-items: center; gap: 0.7rem; transition: all 0.8s ease;
+}
+.gate:hover { background: rgba(255, 255, 255, 0.06); transform: translateY(-4px); }
+.gate strong { font-weight: 400; font-size: 1.25rem; letter-spacing: 0.05em; }
+.gate small { color: var(--soft); line-height: 1.5; }
+.gate-light { width: 3.5rem; height: 3.5rem; border-radius: 50%; filter: blur(2px); animation: breathe 5s ease-in-out infinite; }
+.gate-light.warm { background: radial-gradient(circle, var(--warm), transparent 70%); }
+.gate-light.cool { background: radial-gradient(circle, var(--cool), transparent 70%); }
+
+textarea {
+  width: min(40rem, 100%); background: rgba(255, 255, 255, 0.03); color: var(--ink);
+  border: 1px solid rgba(220, 205, 255, 0.15); border-radius: 14px; padding: 1rem 1.2rem;
+  font: inherit; font-size: 1.05rem; line-height: 1.6; resize: vertical; outline: none;
+}
+textarea:focus { border-color: rgba(220, 205, 255, 0.4); }
+
+.journal { display: flex; flex-direction: column; gap: 0.4rem; max-height: 9rem; overflow: auto; }
+.journal button { color: var(--soft); font-size: 0.9rem; }
+.journal button:hover { color: var(--ink); }
+
+#listen-dot {
+  position: fixed; left: 50%; bottom: 2.2rem; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+  background: #ffd6e8; box-shadow: 0 0 20px 6px rgba(255, 190, 220, 0.6); opacity: 0; transition: opacity 0.5s;
+}
+#listen-dot.on { opacity: 1; animation: breathe 1.6s ease-in-out infinite; }
+#whisper {
+  position: fixed; left: 50%; bottom: 4rem; transform: translateX(-50%); width: min(30rem, 90vw);
+  background: transparent; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.2); color: #fff;
+  font: inherit; font-size: 1.1rem; text-align: center; outline: none; opacity: 0; pointer-events: none; transition: opacity 0.6s;
+}
+#whisper.on { opacity: 0.85; pointer-events: auto; }
+#dream-help { position: fixed; bottom: 0.8rem; width: 100%; text-align: center; opacity: 0; transition: opacity 3s; pointer-events: none; }
+#dream-help.on { opacity: 0.55; }

@@ -1,6 +1,6 @@
-# Rüya Deneyimi — Tasarım Belgesi
+# Dream Machine — Tasarım Belgesi
 
-Tarih: 2026-12-02 · Durum: taslak, onay bekliyor
+Tarih: 2026-12-02 · Durum: v0.1 deneme sürümü yapıldı (`dream-machine/`)
 
 ## 1. Niyet ve neden
 
@@ -175,6 +175,13 @@ canlı bir şey vardır.**
 - Başta iki ayrı seçenek: Kapı 1 ve Kapı 2.
 - Kısıtlama yok; bu bir deneme.
 - Yol A, görüntüler 360° panorama.
+- Yazılımın adı **Dream Machine**.
+- Rüyadaki kişiler: **duyulur, belli belirsiz görülür** (silüet, uzak figür). Fotoğraftan tanınır yüz şimdilik yok.
+- **ElevenLabs'ten kopuyoruz.** Ses yerel bir TTS ile üretilecek (kullanıcı, Türkçe/İngilizce
+  ses üreten yerel çalışan bir GitHub projesini paylaşacak). Klonlama sonraki adım: kendi
+  ses temizleme/klonlama hattımızı yazmak (kullanıcının daha önceki müzik projesindeki gibi).
+  Bu yüzden 5.5'teki ElevenLabs ve ses klonlama maddeleri geçersiz; ses arayüzü takılabilir
+  bir `TTS_URL` uç noktasıdır, yoksa tarayıcı sesi kullanılır.
 
 ## 7. Benim kararlarım (düzeltilebilir)
 
@@ -189,9 +196,10 @@ canlı bir şey vardır.**
   yeni panorama hazır olunca (~10–40 sn) eriyerek gelir. Bekleme süresi
   5.4'teki "rüyada kalma" davranışıyla örtülür. İçerik için anında inpainting
   bu denemede şart değil.
-- **Ses ve gizlilik:** deneme olduğu için Chrome Web Speech (ses Google'a gider)
-  ve ElevenLabs ses klonlama (kayıt ElevenLabs'te saklanır) kabul. Klonlanan
-  ses, günlükten rüya silinince ElevenLabs'ten de silinir.
+- **Ses ve gizlilik:** deneme olduğu için Chrome Web Speech (ses Google'a gider) kabul.
+  TTS yerel çalışacağı için anlatım sesi dışarı çıkmaz.
+- **Görüntü (v0.1):** Pollinations (ücretsiz, anahtarsız FLUX) — servis arayüzü değiştirilebilir;
+  ulaşılamazsa prosedürel shader rüyası.
 - **Konuşma sırası:** gizli bas-konuş — boşluk tuşu basılı tutulurken dinler;
   basınca anlatıcı/karakter sesi kısılır. Kimin kime konuştuğuna (bir
   karaktere mi, rüyaya mı) Claude içerikten karar verir.

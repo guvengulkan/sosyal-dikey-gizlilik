@@ -1,0 +1,189 @@
+// Dream Machine — yerel sunucu.
+// API anahtarlarını tarayıcıdan uzak tutar; rüya yönetmeni, panorama ve ses
+// servislerine aracılık eder; rüya günlüğünü yerel diskte saklar.
+import http from "node:http";
+import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+try { process.loadEnvFile(path.join(ROOT, ".env")); } catch { /* .env yoksa sorun değil */ }
+if (process.argv.includes("--demo")) process.env.DREAM_DEMO = "1";
+
+const { createDream, reactToDreamer, directorMode } = await import("./src/director.js");
+
+const PORT = Number(process.env.PORT || 5173);
+const DATA = path.join(ROOT, "data");
+const PANO_DIR = path.join(DATA, "panoramas");
+const DREAM_DIR = path.join(DATA, "dreams");
+await fs.mkdir(PANO_DIR, { recursive: true });
+await fs.mkdir(DREAM_DIR, { recursive: true });
+
+const PANORAMA_PROVIDER = process.env.PANORAMA_PROVIDER || "pollinations";
+const TTS_URL = process.env.TTS_URL || "";
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+};
+
+const STATIC = {
+  "/vendor/three.module.js": path.join(ROOT, "node_modules/three/build/three.module.js"),
+  "/vendor/three.core.js": path.join(ROOT, "node_modules/three/build/three.core.js"),
+};
+
+function send(res, code, body, type = "application/json; charset=utf-8") {
+  res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
+  res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+async function readJson(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+// ---------- Panorama ----------
+const inflight = new Map();
+async function getPanorama(prompt, seed) {
+  const key = crypto.createHash("sha1").update(`${PANORAMA_PROVIDER}|${prompt}|${seed}`).digest("hex");
+  const file = path.join(PANO_DIR, `${key}.jpg`);
+  if (existsSync(file)) return fs.readFile(file);
+  if (inflight.has(key)) return inflight.get(key);
+  const job = (async () => {
+    if (PANORAMA_PROVIDER !== "pollinations") throw new Error("panorama servisi kapalı");
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=2048&height=1024&nologo=true&model=flux&seed=${seed}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+    if (!r.ok) throw new Error(`panorama servisi ${r.status}`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    await fs.writeFile(file, buf);
+    return buf;
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, job);
+  return job;
+}
+
+// ---------- Rüya günlüğü ----------
+async function listDreams() {
+  const files = (await fs.readdir(DREAM_DIR)).filter((f) => f.endsWith(".json")).sort().reverse();
+  const out = [];
+  for (const f of files) {
+    try {
+      const d = JSON.parse(await fs.readFile(path.join(DREAM_DIR, f), "utf8"));
+      out.push({ id: d.id, title: d.title, gate: d.gate, createdAt: d.createdAt, emotion: d.emotion });
+    } catch { /* bozuk kayıt atlanır */ }
+  }
+  return out;
+}
+
+async function journalHints() {
+  const counts = new Map();
+  for (const meta of (await listDreams()).slice(0, 20)) {
+    try {
+      const d = JSON.parse(await fs.readFile(path.join(DREAM_DIR, `${meta.id}.json`), "utf8"));
+      for (const s of d.scenes || []) counts.set(s.place, (counts.get(s.place) || 0) + 1);
+      for (const c of d.characters || []) counts.set(c.name, (counts.get(c.name) || 0) + 1);
+    } catch { /* yoksay */ }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => k).join(", ");
+}
+
+// ---------- Sunucu ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    if (req.method === "GET" && url.pathname === "/api/status") {
+      return send(res, 200, { director: directorMode(), panorama: PANORAMA_PROVIDER, tts: TTS_URL ? "yerel" : "tarayici" });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/dream") {
+      const { gate, text, returnTo } = await readJson(req);
+      if (returnTo) {
+        const d = JSON.parse(await fs.readFile(path.join(DREAM_DIR, `${path.basename(returnTo)}.json`), "utf8"));
+        return send(res, 200, { ...d, returning: true });
+      }
+      const dream = await createDream({ gate: Number(gate) || 1, text: String(text || ""), journalHints: gate == 2 ? await journalHints() : "" });
+      dream.id = `${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      dream.gate = Number(gate) || 1;
+      dream.narration = String(text || "");
+      dream.createdAt = new Date().toISOString();
+      dream.seed = Math.floor(Math.random() * 1e6);
+      await fs.writeFile(path.join(DREAM_DIR, `${dream.id}.json`), JSON.stringify(dream, null, 2));
+      return send(res, 200, dream);
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/react") {
+      const body = await readJson(req);
+      const reaction = await reactToDreamer(body);
+      if (body.dream?.id) {
+        const file = path.join(DREAM_DIR, `${path.basename(body.dream.id)}.json`);
+        try {
+          const d = JSON.parse(await fs.readFile(file, "utf8"));
+          (d.conversation ||= []).push({ at: new Date().toISOString(), said: body.said, reply: reaction.lines });
+          await fs.writeFile(file, JSON.stringify(d, null, 2));
+        } catch { /* günlük yazılamazsa rüya sürer */ }
+      }
+      return send(res, 200, reaction);
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/panorama") {
+      try {
+        const img = await getPanorama(url.searchParams.get("prompt") || "", url.searchParams.get("seed") || "1");
+        res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "max-age=86400" });
+        return res.end(img);
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/tts") {
+      if (!TTS_URL) return send(res, 204, "");
+      const body = await readJson(req);
+      try {
+        const r = await fetch(TTS_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: body.text, voice: body.voice, language: body.language || "tr" }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!r.ok) throw new Error(`TTS ${r.status}`);
+        res.writeHead(200, { "Content-Type": r.headers.get("content-type") || "audio/wav" });
+        return res.end(Buffer.from(await r.arrayBuffer()));
+      } catch (err) {
+        console.error("[ses] yerel TTS hatası, tarayıcı sesine düşülüyor:", err.message);
+        return send(res, 204, "");
+      }
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/journal") {
+      return send(res, 200, await listDreams());
+    }
+
+    // Statik dosyalar
+    let file = STATIC[url.pathname];
+    if (!file) {
+      const rel = url.pathname === "/" ? "index.html" : path.normalize(url.pathname).replace(/^([/\\])+/, "");
+      file = path.join(ROOT, "public", rel);
+      if (!file.startsWith(path.join(ROOT, "public"))) return send(res, 403, { error: "yasak" });
+    }
+    const data = await fs.readFile(file);
+    return send(res, 200, data, MIME[path.extname(file)] || "application/octet-stream");
+  } catch (err) {
+    if (err.code === "ENOENT") return send(res, 404, { error: "bulunamadı" });
+    console.error(err);
+    return send(res, 500, { error: err.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`\n  ☾  Dream Machine hazır:  http://localhost:${PORT}\n`);
+  console.log(`  Yönetmen : ${directorMode()}`);
+  console.log(`  Panorama : ${PANORAMA_PROVIDER}`);
+  console.log(`  Ses      : ${TTS_URL ? `yerel TTS (${TTS_URL})` : "tarayıcı sesi"}\n`);
+});

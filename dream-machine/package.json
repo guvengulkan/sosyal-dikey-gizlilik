@@ -1,0 +1,15 @@
+{
+  "name": "dream-machine",
+  "version": "0.1.0",
+  "description": "Dream Machine — rüyanda yaşama deneyimi (deneme sürümü)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node server.js --demo"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "three": "^0.187.0"
+  }
+}
